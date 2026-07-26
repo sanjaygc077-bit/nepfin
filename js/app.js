@@ -1727,13 +1727,20 @@ function renderHistory(){
       <div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>
       <div class="player-info"><div class="player-name cap">${s.name}</div><div class="player-meta">${s.team}</div></div>
       <div class="top-goals">${s.goals}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
-    return `<div class="card">
-      <div class="match-hd"><span>${h.name||'NEP Cali'} • ${d}</span>
-        <button class="del" onclick="deleteHistory('${h.id}')" title="Delete record">🗑</button></div>
-      <div class="card-hd">🏆 ${h.champion?('Champion: '+h.champion):'No champion recorded'}</div>
-      <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${standings}</tbody></table></div>
-      <div class="scorers-hd" style="margin-top:11px">⚽ Top scorers</div>${scorers}
-    </div>`;
+    return `<details class="card hist-item">
+      <summary class="hist-summary">
+        <div class="hist-title">
+          <span class="hist-champ">🏆 ${h.champion?('Champion: '+h.champion):'No champion recorded'}</span>
+          <span class="hist-date">${h.name||'NEP Cali'} • ${d}</span>
+        </div>
+        <button class="del" onclick="event.stopPropagation();event.preventDefault();deleteHistory('${h.id}')" title="Delete record">🗑</button>
+      </summary>
+      <div class="hist-body">
+        ${h.runner_up?`<div class="hist-runner">🥈 Runner-up: ${h.runner_up}</div>`:''}
+        <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${standings}</tbody></table></div>
+        <div class="scorers-hd" style="margin-top:11px">⚽ Top scorers</div>${scorers}
+      </div>
+    </details>`;
   }).join('');
 }
 
