@@ -124,6 +124,18 @@ select option{background:var(--panel);color:var(--ink)}
 .name-inp{flex:1;padding:9px 10px;font-size:14px;margin:0;min-width:0}
 .rm-btn{width:36px;height:38px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--muted);font-size:16px;cursor:pointer;flex-shrink:0}
 .add-scorer-btn{width:100%;padding:9px;border:1px dashed var(--line2);border-radius:8px;background:transparent;color:var(--crimson);font-size:13px;font-weight:600;cursor:pointer;margin-top:4px}
+/* Penalty shootout (knockout tiebreaker) */
+.pens-section{border-top:1px dashed var(--line2);margin-top:12px;padding-top:12px}
+.pen-note{color:var(--muted2);font-weight:600;text-transform:none;letter-spacing:0;font-size:10px}
+.pens-score-row{display:grid;grid-template-columns:1fr 46px 16px 46px 1fr;align-items:center;gap:5px;margin-bottom:10px}
+.pens-team{font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pens-team.r{text-align:right}
+.pens-inp{height:42px;font-size:18px}
+.pen-winner{margin-top:8px;font-family:var(--head);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--green)}
+.pen-hint{margin-top:8px;font-size:12px;color:var(--muted)}
+.pen-tag{font-size:11px;color:var(--muted2);font-weight:600;text-transform:none;letter-spacing:0}
+.fm-pens{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line2)}
+.fm-pens-hd{font-family:var(--head);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:center;margin-bottom:6px}
 .tbl-wrap{overflow-x:auto;background:var(--panel);border-radius:14px;border:1px solid var(--line);margin-bottom:12px;box-shadow:var(--sh-sm)}
 table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
 th{padding:12px 5px;font-size:10px;color:var(--muted);font-weight:700;border-bottom:1px solid var(--line);text-align:center;text-transform:uppercase;letter-spacing:.05em;background:var(--panel2)}
@@ -617,3 +629,14 @@ tr:last-child td{border-bottom:none}
 .hist-item[open]>summary{border-bottom:1px solid var(--line)}
 .hist-body{padding:16px 18px 18px}
 .hist-runner{font-size:13px;color:var(--muted);margin-bottom:12px}
+.fm-card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.fm-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:12px}
+.fm-team{min-width:0}
+.fm-team-right{text-align:right}
+.fm-name{font-family:var(--head);font-weight:700;font-size:14px;color:var(--ink);letter-spacing:.02em}
+.fm-score{font-family:var(--display);font-size:26px;line-height:1;color:var(--ink);white-space:nowrap;padding-top:2px}
+.fm-score span{color:var(--muted2);margin:0 2px}
+.fm-scorers{margin-top:7px;display:flex;flex-direction:column;gap:3px}
+.fm-team-right .fm-scorers{align-items:flex-end}
+.fm-scorer{font-size:12px;color:var(--muted)}
+.fm-none{color:var(--muted2);font-style:italic}

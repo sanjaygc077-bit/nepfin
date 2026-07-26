@@ -17,9 +17,13 @@ create table if not exists tournament_history (
   runner_up    text,                          -- team name, or null
   standings    jsonb not null default '[]'::jsonb,  -- [{team,p,w,d,l,gf,ga,gd,pts}, ...]
   top_scorers  jsonb not null default '[]'::jsonb,  -- [{name,team,goals}, ...]
+  final_match  jsonb,                               -- {home,away,hs,as,home_scorers[],away_scorers[]} or null
   team_names   jsonb not null default '{}'::jsonb,
   completed_at timestamptz default now()
 );
+
+-- For databases created before final_match existed, add the column in place.
+alter table tournament_history add column if not exists final_match jsonb;
 
 -- Same access model as the live tournament tables: anyone can
 -- read and write (no login needed).

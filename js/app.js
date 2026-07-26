@@ -298,6 +298,35 @@ async function removeGoal(goalId){
   renderScorers();
 }
 
+// ---- Penalty shootout (knockout tiebreaker) ----
+async function savePenScore(matchId,side,val){
+  const v=val.trim()===''?null:Math.max(0,parseInt(val)||0);
+  const col=side==='h'?'pens_home':'pens_away';
+  await supa.from('matches').update({[col]:v}).eq('id',matchId);
+  const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
+  renderTable();
+}
+async function addPenScorer(matchId){
+  const m=tMatches.find(x=>x.id===matchId);if(!m)return;
+  if(!Array.isArray(m.pen_scorers))m.pen_scorers=[];
+  m.pen_scorers.push({team:m.home_team,scorer:''});
+  await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
+  renderPenScorers(matchId);
+}
+async function setPenField(matchId,idx,field,val){
+  const m=tMatches.find(x=>x.id===matchId);
+  if(!m||!Array.isArray(m.pen_scorers)||!m.pen_scorers[idx])return;
+  m.pen_scorers[idx][field]=val;
+  await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
+}
+async function removePenScorer(matchId,idx){
+  const m=tMatches.find(x=>x.id===matchId);
+  if(!m||!Array.isArray(m.pen_scorers))return;
+  m.pen_scorers.splice(idx,1);
+  await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
+  renderPenScorers(matchId);
+}
+
 function teamBadge(t){return `<span class="badge">${t||'?'}</span>`}
 
 async function loadAll(){
@@ -720,6 +749,16 @@ function renderMoneyStats(players,payments){
 }
 
 function isPlayed(m){return m.home_goals!==null&&m.away_goals!==null&&m.home_goals!==undefined&&m.away_goals!==undefined;}
+// Winner of a knockout match: regular result, or the penalty shootout when
+// the match ended level. Returns a team id, or null if undecided.
+function knockoutWinner(m){
+  if(!m||!isPlayed(m))return null;
+  if(m.home_goals>m.away_goals)return m.home_team;
+  if(m.away_goals>m.home_goals)return m.away_team;
+  if(m.pens_home!=null&&m.pens_away!=null&&m.pens_home!==m.pens_away)
+    return m.pens_home>m.pens_away?m.home_team:m.away_team;
+  return null;
+}
 
 function renderTournament(){renderSetup();renderMatches();renderTable();renderMatchday();renderResults();updateWelcomeStats();renderLiveStrip();}
 
@@ -741,6 +780,7 @@ function matchCardHTML(m,title){
   const played=isPlayed(m);
   const hv=played?m.home_goals:'';
   const av=played?m.away_goals:'';
+  const showPens=isKnockout(m)&&played&&m.home_goals===m.away_goals;
   return `<div class="match-card" id="mc-${m.id}">
       <div class="match-hd"><span>${title}</span>
         <span class="pill ${played?'pill-played':'pill-not'}" id="badge-${m.id}">${played?'✓ Played':'Not played'}</span></div>
@@ -755,7 +795,47 @@ function matchCardHTML(m,title){
         <div class="scorers-hd">⚽ Goal scorers</div>
         <div id="goals-${m.id}"></div>
         <button class="add-scorer-btn" onclick="addGoal('${m.id}')">+ add scorer</button>
-      </div></div>`;
+      </div>
+      ${showPens?penSectionHTML(m):''}</div>`;
+}
+
+// Penalty shootout entry — shown only when a knockout match ends level.
+// Stored on the match (pens_home/pens_away + pen_scorers), kept out of the
+// goals table so shootout goals never count toward the top-scorer tally.
+function penSectionHTML(m){
+  const ph=(m.pens_home!=null)?m.pens_home:'';
+  const pa=(m.pens_away!=null)?m.pens_away:'';
+  const w=knockoutWinner(m);
+  const foot=w
+    ? `<div class="pen-winner">✓ ${teamName(w)} win on penalties</div>`
+    : `<div class="pen-hint">Enter the shootout score to decide the winner.</div>`;
+  return `<div class="pens-section">
+        <div class="scorers-hd">🥅 Penalty shootout <span class="pen-note">(not counted in top scorers)</span></div>
+        <div class="pens-score-row">
+          <span class="pens-team">${teamName(m.home_team)}</span>
+          <input class="sc-inp pens-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${ph}" onchange="savePenScore('${m.id}','h',this.value)">
+          <span class="vs-dot">–</span>
+          <input class="sc-inp pens-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${pa}" onchange="savePenScore('${m.id}','a',this.value)">
+          <span class="pens-team r">${teamName(m.away_team)}</span>
+        </div>
+        <div id="pens-${m.id}"></div>
+        <button class="add-scorer-btn" onclick="addPenScorer('${m.id}')">+ add penalty scorer</button>
+        ${foot}
+      </div>`;
+}
+
+function renderPenScorers(matchId){
+  const m=tMatches.find(x=>x.id===matchId);
+  const cont=document.getElementById('pens-'+matchId);
+  if(!cont||!m)return;
+  const list=Array.isArray(m.pen_scorers)?m.pen_scorers:[];
+  cont.innerHTML=list.map((g,idx)=>`<div class="scorer-entry">
+    <select class="team-sel" onchange="setPenField('${matchId}',${idx},'team',this.value)">
+      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${teamName(m.home_team)}</option>
+      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${teamName(m.away_team)}</option>
+    </select>
+    <input class="name-inp" type="text" placeholder="penalty scorer" value="${(g.scorer||'').replace(/"/g,'&quot;')}" onchange="setPenField('${matchId}',${idx},'scorer',this.value)">
+    <button class="rm-btn" onclick="removePenScorer('${matchId}',${idx})">×</button></div>`).join('');
 }
 
 function renderMatches(){
@@ -837,9 +917,10 @@ function renderTable(){
       if(fin)html+='<div class="scorers-hd" style="margin-bottom:8px">Final</div>'+matchCardHTML(fin,'Final');
       if(!fin)html+='<div class="muted">Setting up knockout fixtures…</div>';
       if(fin&&isPlayed(fin)){
-        const w=fin.home_goals>fin.away_goals?fin.home_team:(fin.away_goals>fin.home_goals?fin.away_team:null);
-        html+=w?`<div class="card-hd" style="margin-top:11px">🏆 Champion: ${teamName(w)}</div>`
-              :'<div class="muted" style="margin-top:8px">Final ended level — settle it your own way (pens/replay).</div>';
+        const w=knockoutWinner(fin);
+        const onPens=fin.home_goals===fin.away_goals;
+        html+=w?`<div class="card-hd" style="margin-top:11px">🏆 Champion: ${teamName(w)}${onPens?' <span class="pen-tag">(on pens)</span>':''}</div>`
+              :'<div class="muted" style="margin-top:8px">Final ended level — enter the penalty shootout above to decide the champion.</div>';
       }
     }else{
       if(rows.length>=4)html+=`<div class="list-row"><div class="player-info"><div class="player-name">3rd place play-off</div><div class="player-meta">${teamName(rows[2].id)} vs ${teamName(rows[3].id)}</div></div></div>`;
@@ -849,7 +930,10 @@ function renderTable(){
     html+='</div>';
   }
   wrap.innerHTML=html;
-  tMatches.filter(isKnockout).forEach(m=>renderMatchGoals(m.id));
+  tMatches.filter(isKnockout).forEach(m=>{
+    renderMatchGoals(m.id);
+    if(isPlayed(m)&&m.home_goals===m.away_goals)renderPenScorers(m.id);
+  });
   renderScorers();
 }
 
@@ -1675,13 +1759,35 @@ async function finishTournament(){
   const fin=tMatches.find(m=>m.stage==='final');
   let champ,runner;
   if(fin){
-    const w=isPlayed(fin)?(fin.home_goals>fin.away_goals?fin.home_team:(fin.away_goals>fin.home_goals?fin.away_team:null)):null;
+    const w=knockoutWinner(fin);
     champ=w?teamName(w):null;
     const loser=w?(w===fin.home_team?fin.away_team:fin.home_team):null;
     runner=loser?teamName(loser):null;
   }else{
     champ=rows[0]&&rows[0].p>0?teamName(rows[0].id):null;
     runner=rows[1]&&rows[1].p>0?teamName(rows[1].id):null;
+  }
+  // Snapshot the final-match scorecard (teams, score, goal scorers) so the
+  // history record can show it even after the live fixtures are reset.
+  let final_match=null;
+  if(fin&&isPlayed(fin)){
+    const fg=mdGoalsFor(fin);
+    const drawn=fin.home_goals===fin.away_goals;
+    const pens=(drawn&&fin.pens_home!=null&&fin.pens_away!=null)?{
+      hs:fin.pens_home,
+      as:fin.pens_away,
+      home_scorers:(fin.pen_scorers||[]).filter(p=>p.team===fin.home_team).map(p=>p.scorer),
+      away_scorers:(fin.pen_scorers||[]).filter(p=>p.team===fin.away_team).map(p=>p.scorer)
+    }:null;
+    final_match={
+      home:teamName(fin.home_team),
+      away:teamName(fin.away_team),
+      hs:fin.home_goals,
+      as:fin.away_goals,
+      home_scorers:fg.filter(g=>g.team===fin.home_team).map(g=>g.scorer),
+      away_scorers:fg.filter(g=>g.team===fin.away_team).map(g=>g.scorer),
+      pens
+    };
   }
   const remaining=tMatches.length-playedCount;
   const msg=remaining>0
@@ -1695,6 +1801,7 @@ async function finishTournament(){
     runner_up:runner,
     standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts})),
     top_scorers:scorers.map(s=>({name:s.name,team:teamName(s.team),goals:s.goals})),
+    final_match,
     team_names:tour.team_names||{}
   };
   const ins=await supa.from('tournament_history').insert(record).select().single();
@@ -1723,10 +1830,35 @@ function renderHistory(){
       <td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
       <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.gd>0?'+':''}${r.gd}</td>
       <td style="font-weight:700">${r.pts}</td></tr>`).join('');
-    const scorers=(h.top_scorers||[]).slice(0,5).map((s,i)=>`<div class="top-row">
+    const scorers=(h.top_scorers||[]).slice(0,3).map((s,i)=>`<div class="top-row">
       <div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>
       <div class="player-info"><div class="player-name cap">${s.name}</div><div class="player-meta">${s.team}</div></div>
       <div class="top-goals">${s.goals}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
+    const fm=h.final_match;
+    const fmScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">⚽ ${n}</div>`).join(''):'<div class="fm-scorer fm-none">No scorers</div>';
+    const penScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">🥅 ${n}</div>`).join(''):'';
+    const penBlock=(fm&&fm.pens)?`<div class="fm-pens">
+          <div class="fm-pens-hd">Penalties ${fm.pens.hs} – ${fm.pens.as}</div>
+          <div class="fm-row">
+            <div class="fm-team"><div class="fm-scorers">${penScorers(fm.pens.home_scorers)}</div></div>
+            <div class="fm-team fm-team-right"><div class="fm-scorers">${penScorers(fm.pens.away_scorers)}</div></div>
+          </div>
+        </div>`:'';
+    const finalCard=fm?`<div class="scorers-hd" style="margin-top:14px">🏁 Final scorecard</div>
+      <div class="fm-card">
+        <div class="fm-row">
+          <div class="fm-team">
+            <div class="fm-name cap">${fm.home}</div>
+            <div class="fm-scorers">${fmScorers(fm.home_scorers)}</div>
+          </div>
+          <div class="fm-score">${fm.hs} <span>–</span> ${fm.as}</div>
+          <div class="fm-team fm-team-right">
+            <div class="fm-name cap">${fm.away}</div>
+            <div class="fm-scorers">${fmScorers(fm.away_scorers)}</div>
+          </div>
+        </div>
+        ${penBlock}
+      </div>`:'';
     return `<details class="card hist-item">
       <summary class="hist-summary">
         <div class="hist-title">
@@ -1739,6 +1871,7 @@ function renderHistory(){
         ${h.runner_up?`<div class="hist-runner">🥈 Runner-up: ${h.runner_up}</div>`:''}
         <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${standings}</tbody></table></div>
         <div class="scorers-hd" style="margin-top:11px">⚽ Top scorers</div>${scorers}
+        ${finalCard}
       </div>
     </details>`;
   }).join('');
