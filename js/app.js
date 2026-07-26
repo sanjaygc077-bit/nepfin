@@ -1670,7 +1670,19 @@ async function finishTournament(){
   if(!playedCount){alert('No matches have been played yet — nothing to save.');return;}
   const rows=computeStandings();
   const scorers=computeScorers();
-  const champ=rows[0]&&rows[0].p>0?teamName(rows[0].id):null;
+  // Champion is decided by the knockout final when one exists; the league table
+  // only seeds the knockout. Fall back to the table topper for pure-league runs.
+  const fin=tMatches.find(m=>m.stage==='final');
+  let champ,runner;
+  if(fin){
+    const w=isPlayed(fin)?(fin.home_goals>fin.away_goals?fin.home_team:(fin.away_goals>fin.home_goals?fin.away_team:null)):null;
+    champ=w?teamName(w):null;
+    const loser=w?(w===fin.home_team?fin.away_team:fin.home_team):null;
+    runner=loser?teamName(loser):null;
+  }else{
+    champ=rows[0]&&rows[0].p>0?teamName(rows[0].id):null;
+    runner=rows[1]&&rows[1].p>0?teamName(rows[1].id):null;
+  }
   const remaining=tMatches.length-playedCount;
   const msg=remaining>0
     ? `Save this tournament to history?\n\n${remaining} match(es) still have no score and will be recorded as unplayed.`
@@ -1680,7 +1692,7 @@ async function finishTournament(){
     name:tour.name||'NEP Cali',
     num_teams:tour.num_teams,
     champion:champ,
-    runner_up:rows[1]&&rows[1].p>0?teamName(rows[1].id):null,
+    runner_up:runner,
     standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts})),
     top_scorers:scorers.map(s=>({name:s.name,team:teamName(s.team),goals:s.goals})),
     team_names:tour.team_names||{}
