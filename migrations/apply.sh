@@ -44,6 +44,7 @@ CORE=(
 # only club admins/coaches (club_admins table) can change anything.
 POLICIES=(
   schema-lockdown.sql
+  schema-multiclub.sql       # clubs, team roles & invites; every table gets club_id
 )
 
 SEEDS=(

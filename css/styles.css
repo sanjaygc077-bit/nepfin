@@ -656,3 +656,48 @@ body:not(.can-edit) :is(
   [onchange^="setPick"],[onchange^="setFormation"],[onchange^="updatePlayer"],[onchange^="setPlayerRating"],
   [onchange^="cmSetEvent"],[oninput^="cmSetEvent"],[onchange^="saveTournamentInfo"],[onchange^="mdSetStatus"]
 ){pointer-events:none;background:transparent;border-color:transparent;-webkit-appearance:none;appearance:none}
+
+/* ---- Multi-club: hero without photos, lettering styles, team screen ---- */
+.mu-hero-bg{background:var(--club-hero-bg,linear-gradient(135deg,var(--crimson-d),var(--chrome)))}
+.clubfill{display:inline-block;-webkit-text-fill-color:transparent;color:transparent;-webkit-background-clip:text;background-clip:text;
+  background-image:linear-gradient(180deg,#fff 0%,#fff 38%,var(--gold-l) 62%,var(--gold) 100%);text-shadow:none;filter:drop-shadow(0 3px 16px rgba(0,0,0,.7))}
+.plainfill{color:#fff}
+body:not(.can-manage) .manage-only{display:none!important}
+body:not(.signed-in) .signed-in-only{display:none!important}
+.club-modal{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);align-items:flex-start;justify-content:center;padding:60px 14px;overflow:auto}
+#club-missing{min-height:100vh;align-items:center;justify-content:center;padding:20px}
+.newclub-link{margin-top:8px;font-size:12px;opacity:.75}
+.newclub-link a{cursor:pointer;text-decoration:underline;color:inherit}
+.club-list{display:flex;flex-direction:column;gap:6px}
+.club-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none}
+.club-row:hover{border-color:var(--crimson)}
+.team-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.team-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.team-row:first-child{border-top:none}
+.team-row.pending{background:var(--bg)}
+.team-who{flex:1 1 200px;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.team-role select{width:auto;margin:0;padding:6px 8px}
+.team-act .btn{margin:0}
+.btn.sm{padding:6px 10px;font-size:12px;width:auto}
+.invite-share{margin-top:12px;padding:12px;border:1px dashed var(--line);border-radius:8px}
+.invite-share textarea{width:100%;font-size:13px;margin-bottom:8px}
+.cd-img{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.cd-img img{width:56px;height:56px;object-fit:contain;border-radius:6px;background:var(--bg2,#eee)}
+.cd-img input{flex:1;min-width:0}
+input[type=color]{height:40px;padding:2px;cursor:pointer}
+
+/* ---- Snaps lightbox ---- */
+.snap-media{cursor:zoom-in;position:relative}
+.snap-play{position:absolute;inset:0;margin:auto;width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;padding-left:4px;pointer-events:none}
+.lightbox{position:fixed;inset:0;z-index:2000;background:rgba(8,8,12,.94);display:none;align-items:center;justify-content:center;flex-direction:column}
+.lb-stage{flex:1;width:100%;display:flex;align-items:center;justify-content:center;padding:56px 56px 8px;min-height:0}
+.lb-stage img,.lb-stage video{max-width:100%;max-height:100%;object-fit:contain;border-radius:4px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.lb-cap{color:#e8e8ee;font-size:14px;padding:10px 20px 18px;text-align:center;max-width:800px}
+.lb-count{display:block;opacity:.55;font-size:12px;margin-top:4px}
+.lb-close{position:absolute;top:10px;right:14px;background:none;border:none;color:#fff;font-size:34px;cursor:pointer;z-index:2;line-height:1}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.12);border:none;color:#fff;font-size:34px;width:46px;height:64px;border-radius:8px;cursor:pointer;z-index:2}
+.lb-nav:hover{background:rgba(255,255,255,.24)}
+.lb-prev{left:8px}.lb-next{right:8px}
+body.lb-open{overflow:hidden}
+@media (max-width:600px){.lb-stage{padding:52px 6px 6px}.lb-nav{width:38px;height:54px;font-size:28px}}
+.role-pill{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--crimson);color:#fff;font-family:var(--head);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}

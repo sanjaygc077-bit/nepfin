@@ -3,7 +3,7 @@ const IDS=['A','B','C','D','E','F','G'];
 let tour=null,tMatches=[],tGoals=[],setupNum=4,setupNames={},tHistory=[];
 let _players=[],_payments=[],_editId=null;
 let _settings={},_settingsBackend='local';
-const SETTINGS_LS='nepcali_club_settings_v1';
+function settingsKey(){return 'club_settings_v1_'+((typeof CLUB!=='undefined'&&CLUB&&CLUB.slug)||'default');}
 // Each formation = a list of slots: [roleLabel, x%, y%] on the pitch (GK at bottom).
 // 11-a-side formations have 11 slots; 8-a-side formations have 8 slots.
 const FORMATIONS={
@@ -36,7 +36,9 @@ function initSupabase(){
     document.getElementById('t-match-list').innerHTML='<div class="card"><div class="banner" style="display:block">⚠️ Not configured yet. Open config.js and paste your Supabase URL and key, then redeploy. See SETUP-GUIDE.</div></div>';
     return false;
   }
-  supa=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+  // Every database call says which club it is for; the database only
+  // shows and changes that club's rows (migrations/schema-multiclub.sql).
+  supa=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{global:{headers:{'x-club-id':CLUB.id}}});
   // When a user returns via the password-reset email link, Supabase fires this.
   supa.auth.onAuthStateChange((event)=>{ if(event==='PASSWORD_RECOVERY') enterRecovery(); });
   return true;
@@ -50,30 +52,37 @@ function toggleMode(){
 }
 let isLoggedIn=false;
 
-// Who can change things. The real check is in the database (the club_admins
-// table, see migrations/schema-lockdown.sql); this only decides what the UI shows.
-//   'admin' = everything, including Money · 'coach' = everything except Money
-//   null    = visitor / signed-in fan: read-only (can still RSVP)
-// MONEY_EDITORS is only a fallback for before the lockdown SQL has been run.
-const MONEY_EDITORS=['sanjay.gc09@gmail.com'];
+// Who can change things. The real check is in the database (club_members,
+// see migrations/schema-multiclub.sql); this only decides what the UI shows.
+//   'owner' / 'admin' = everything, including Money, club details and the team
+//   'coach'           = everything except Money and the team
+//   'player' / null   = read-only (can still RSVP)
+//   'superadmin'      = the platform owner looking at a club they're not on
 let userEmail=null,userRole=null;
-function canEditMoney(){return userRole==='admin';}
-function canEdit(){return userRole==='admin'||userRole==='coach';}
+function canEditMoney(){return ['owner','admin','superadmin'].includes(userRole);}
+function canEdit(){return ['owner','admin','coach','superadmin'].includes(userRole);}
 async function loadRole(){
-  userRole=null;
+  userRole=null;isSuper=false;
   if(!isLoggedIn||!supa)return applyRoleUI();
-  const {data,error}=await supa.rpc('my_club_role');
-  if(!error)userRole=data||null;
-  else if(userEmail&&MONEY_EDITORS.includes(userEmail.trim().toLowerCase()))userRole='admin';
+  // Pending invites for this email turn into team memberships on sign-in.
+  try{await supa.rpc('accept_invites');}catch(e){}
+  const [r,s]=await Promise.all([supa.rpc('my_club_role'),supa.rpc('is_super_admin')]);
+  if(!r.error)userRole=r.data||null;
+  isSuper=!s.error&&s.data===true;
   applyRoleUI();
 }
-function applyRoleUI(){document.body.classList.toggle('can-edit',canEdit());document.body.classList.toggle('can-money',canEditMoney());}
+function applyRoleUI(){
+  document.body.classList.toggle('can-edit',canEdit());
+  document.body.classList.toggle('can-money',canEditMoney());
+  document.body.classList.toggle('can-manage',canManage());
+  document.body.classList.toggle('signed-in',!!isLoggedIn);
+}
 // Call at the top of anything that writes. Visitors get the sign-in box;
 // signed-in non-admins get told who can make changes.
 function requireEditor(){
   if(canEdit())return true;
   if(!isLoggedIn){openLogin();return false;}
-  alert('Only club admins and coaches can make changes.\n\nSigned in as: '+(userEmail||'unknown')+'\nAsk the club admin to add your email.');
+  alert('Only '+clubName()+'\'s owner, admins and coaches can make changes.\n\nSigned in as: '+(userEmail||'unknown')+'\nAsk the club owner or an admin to add your email on the Team page.');
   return false;
 }
 
@@ -102,7 +111,7 @@ async function forgotPassword(){
   const err=document.getElementById('auth-err');err.style.display='none';err.style.color='#dc2626';
   if(!supa){err.textContent='Not connected yet — try again in a moment.';err.style.display='block';return;}
   if(!email){err.textContent='Type your email above first, then tap “Forgot password”.';err.style.display='block';return;}
-  const {error}=await supa.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  const {error}=await supa.auth.resetPasswordForEmail(email,{redirectTo:pageUrl()});
   if(error){err.textContent=error.message;err.style.display='block';return;}
   err.style.color='#16a34a';err.textContent='Reset link sent. Check '+email+', open the link on this device, then set a new password.';err.style.display='block';
 }
@@ -221,9 +230,9 @@ async function loadTournament(){
   let {data}=await supa.from('tournaments').select('*').order('created_at',{ascending:false});
   if(!data||!data.length){
     tour=null;
-    if(canEdit()){const ins=await supa.from('tournaments').insert({name:'NEP Cali',num_teams:4,team_names:{}}).select().single();tour=ins.data;}
+    if(canEdit()){const ins=await supa.from('tournaments').insert({name:clubShort(),num_teams:4,team_names:{}}).select().single();tour=ins.data;}
     // Visitors can't create rows: show an empty cup instead of crashing the page.
-    if(!tour){tour={id:null,name:'NEP Cali',num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};return;}
+    if(!tour){tour={id:null,name:clubShort(),num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};return;}
     data=[tour];
   }
   // Pick the newest tournament, but if it has no fixtures fall back to one that
@@ -390,24 +399,24 @@ async function loadPrivate(){
 // the features work even before migrations/schema-dashboard.sql is run.
 async function loadSettings(){
   if(supa){
-    const {data,error}=await supa.from('club_settings').select('data').eq('id',1).maybeSingle();
+    const {data,error}=await supa.from('club_settings').select('data').eq('club_id',CLUB.id).maybeSingle();
     if(!error){
       _settingsBackend='supabase';
       if(data){_settings=data.data||{};}
-      else{_settings={};if(canEdit()){try{await supa.from('club_settings').insert({id:1,data:{}});}catch(e){}}}
+      else{_settings={};if(canEdit()){try{await supa.from('club_settings').insert({club_id:CLUB.id,data:{}});}catch(e){}}}
       return;
     }
   }
   _settingsBackend='local';
-  try{_settings=JSON.parse(localStorage.getItem(SETTINGS_LS)||'{}');}catch(e){_settings={};}
+  try{_settings=JSON.parse(localStorage.getItem(settingsKey())||'{}');}catch(e){_settings={};}
 }
 async function saveSettings(){
   if(!canEdit())return;
   if(_settingsBackend==='supabase'&&supa){
-    const {error}=await supa.from('club_settings').update({data:_settings,updated_at:new Date().toISOString()}).eq('id',1);
-    if(error){try{localStorage.setItem(SETTINGS_LS,JSON.stringify(_settings));}catch(e){}}
+    const {error}=await supa.from('club_settings').update({data:_settings,updated_at:new Date().toISOString()}).eq('club_id',CLUB.id);
+    if(error){try{localStorage.setItem(settingsKey(),JSON.stringify(_settings));}catch(e){}}
   }else{
-    try{localStorage.setItem(SETTINGS_LS,JSON.stringify(_settings));}catch(e){}
+    try{localStorage.setItem(settingsKey(),JSON.stringify(_settings));}catch(e){}
   }
 }
 
@@ -715,7 +724,7 @@ async function uploadPlayerPhoto(id,input){if(!requireEditor())return;
   if(file.size>10*1024*1024){alert('That image is over 10 MB. Please pick a smaller one.');return;}
   const prog=document.getElementById('pp-'+id);if(prog)prog.textContent='Uploading…';
   const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'');
-  const path='players/'+id+'-'+Date.now()+'.'+ext;
+  const path=clubPath('players/'+id+'-'+Date.now()+'.'+ext);
   const up=await supa.storage.from(SNAP_BUCKET).upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type||undefined});
   if(up.error){if(prog)prog.textContent='';
     alert('Upload failed: '+up.error.message+'\n\nMake sure you ran migrations/schema-snaps.sql (creates the “snaps” storage bucket).');return;}
@@ -1046,14 +1055,14 @@ function mdInitial(n){const s=(n||'').trim();return s?s[0].toUpperCase():'?';}
 function mdNormFromTournament(m){
   const st=mdStatusOf(m);const sc=mdScore(m);
   const events=mdGoalsFor(m).map(g=>({side:g.team===m.away_team?'away':'home',type:'goal',text:(g.scorer&&g.scorer.trim())?g.scorer.trim():'Goal'}));
-  return {comp:(tour&&tour.name)?tour.name:'NEP Cali',stage:mdStageLabel(m),home:teamName(m.home_team),away:teamName(m.away_team),
+  return {comp:(tour&&tour.name)?tour.name:clubShort(),stage:mdStageLabel(m),home:teamName(m.home_team),away:teamName(m.away_team),
     homeBadge:(m.home_team||'?'),awayBadge:(m.away_team||'?'),hs:sc[0],as:sc[1],status:st,events:events,evHead:'⚽ Goals'};
 }
 function mdNormCustom(){
   const c=_settings.custom_match||{};
   const hs=(c.hs===''||c.hs==null)?0:(Number(c.hs)||0);
   const as=(c.as===''||c.as==null)?0:(Number(c.as)||0);
-  return {comp:c.comp||'Nepcali FC',stage:c.stage||'',home:c.home||'Home',away:c.away||'Away',
+  return {comp:c.comp||clubName(),stage:c.stage||'',home:c.home||'Home',away:c.away||'Away',
     homeBadge:mdInitial(c.home||'H'),awayBadge:mdInitial(c.away||'A'),hs:hs,as:as,status:c.status||'up',
     events:(c.events||[]).map(e=>({side:e.side||'none',type:e.type||'note',text:e.text||''})),evHead:'📋 Events'};
 }
@@ -1079,7 +1088,7 @@ function mdPreviewHTML(d){
       <div class="md-team away"><div class="md-badge">${escAttr(d.awayBadge||'?')}</div><div class="md-tn">${escAttr(d.away||'Away')}</div></div>
     </div>
     <div class="md-events"><div class="md-ev-hd">${escAttr(d.evHead||'Events')}</div>${ev}</div>
-    <div class="md-foot">Nepcali FC</div>
+    <div class="md-foot">${esc(clubName())}</div>
   </div>`;
 }
 
@@ -1152,7 +1161,7 @@ function mdDrawData(d){
   ctx.textAlign='center';ctx.textBaseline='alphabetic';
 
   ctx.fillStyle='#e8c766';ctx.font='700 30px Georgia, serif';
-  ctx.fillText((d.comp||'NEP CALI').toUpperCase(),W/2,120);
+  ctx.fillText((d.comp||clubShort()).toUpperCase(),W/2,120);
   if(d.stage){ctx.fillStyle='#62748f';ctx.font='600 22px -apple-system, sans-serif';ctx.fillText(d.stage.toUpperCase(),W/2,160);}
 
   const stTxt=st==='live'?'● LIVE':st==='ft'?'FULL-TIME':'UPCOMING';
@@ -1221,13 +1230,13 @@ function mdDrawData(d){
 
   ctx.textAlign='center';ctx.fillStyle='#5a6b85';ctx.font='600 20px -apple-system, sans-serif';
   const dateStr=new Date().toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
-  ctx.fillText('NEPCALI FC   ·   '+dateStr.toUpperCase(),W/2,H-70);
+  ctx.fillText(clubName().toUpperCase()+'   ·   '+dateStr.toUpperCase(),W/2,H-70);
   return c;
 }
 
 function mdFileNameFromData(d){
   const s=((d.home||'home')+'-vs-'+(d.away||'away')).replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,'');
-  return 'nepcali-'+(s||'match')+'.png';
+  return ((CLUB&&CLUB.slug)||'club')+'-'+(s||'match')+'.png';
 }
 function mdDownloadBlob(blob,name){
   const url=URL.createObjectURL(blob);
@@ -1242,9 +1251,9 @@ function mdExport(d,share){
     const name=mdFileNameFromData(d);
     if(share){
       const file=new File([blob],name,{type:'image/png'});
-      const text=`${d.home||'Home'} ${d.status==='up'?'vs':(d.hs+'-'+d.as)} ${d.away||'Away'} — Nepcali FC`;
+      const text=`${d.home||'Home'} ${d.status==='up'?'vs':(d.hs+'-'+d.as)} ${d.away||'Away'} — ${clubName()}`;
       try{
-        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Nepcali FC',text});return;}
+        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:clubName(),text});return;}
       }catch(e){if(e&&e.name==='AbortError')return;}
       mdDownloadBlob(blob,name);
       alert('Direct sharing isn’t supported here, so the image was downloaded — post it to social media manually.');
@@ -1260,7 +1269,7 @@ function shareCustom(){mdExport(mdNormCustom(),true);}
 
 // ---- Custom / external matchday editor (main-page tab) ----
 function cmModel(){
-  if(!_settings.custom_match)_settings.custom_match={comp:'Nepcali FC',stage:'Friendly',home:'',away:'',hs:0,as:0,status:'up',events:[]};
+  if(!_settings.custom_match)_settings.custom_match={comp:clubName(),stage:'Friendly',home:'',away:'',hs:0,as:0,status:'up',events:[]};
   if(!_settings.custom_match.events)_settings.custom_match.events=[];
   return _settings.custom_match;
 }
@@ -1297,7 +1306,7 @@ function cmReset(){if(!requireEditor())return;
   renderCustomMatch();
 }
 
-// ---- Matches — Nepcali FC vs other clubs (EXTERNAL games only) -------------
+// ---- Matches — this club vs other clubs (EXTERNAL games only) -------------
 // The full broadcast card (teams, score, status + events) is saved to the
 // `results` table from the Matchday Live editor, and rendered identically via
 // mdPreviewHTML() in the Matches section + the home "Results" preview.
@@ -1309,9 +1318,11 @@ async function loadResults(){
   extResults=r.error?[]:(r.data||[]);
   renderResults();
 }
-// Nepcali FC games always take priority; the rest (e.g. internal Cup finals)
+// This club's games always take priority; the rest (e.g. internal Cup finals)
 // follow. Each group keeps newest-first order from the query.
-function isNepcaliMatch(d){d=d||{};return /nepcali/i.test((d.home||'')+' '+(d.away||''));}
+// A game involving this club (matched on its name or short name).
+function isNepcaliMatch(d){d=d||{};const t=((d.home||'')+' '+(d.away||'')).toLowerCase();
+  return [clubName(),clubShort()].map(n=>String(n||'').toLowerCase().replace(/\b(fc|sc|cf|afc)\b/g,'').trim()).filter(n=>n.length>=2).some(n=>t.includes(n));}
 function sortedResults(){
   const nep=[],oth=[];
   extResults.forEach(r=>{(isNepcaliMatch(r.data)?nep:oth).push(r);});
@@ -1417,8 +1428,8 @@ async function createMatch(){if(!requireEditor())return;
   if(!home&&!away){alert('Enter team names first.');return;}
   const status=g('nm-status').value||'ft';
   const norm={comp:(g('nm-comp').value||'').trim()||'Match',stage:'',
-    home:home||'Nepcali FC',away:away||'Away',
-    homeBadge:mdInitial(home||'Nepcali FC'),awayBadge:mdInitial(away||'Away'),
+    home:home||clubName(),away:away||'Away',
+    homeBadge:mdInitial(home||clubName()),awayBadge:mdInitial(away||'Away'),
     hs:parseInt(g('nm-hs').value)||0,as:parseInt(g('nm-as').value)||0,
     status:status,events:[],evHead:'📋 Events'};
   await saveResult(norm);
@@ -1451,19 +1462,61 @@ function snapCardHTML(s){
   const isImg=s.type!=='video';
   const media=isImg
     ? `<img src="${escAttr(s.url)}" loading="lazy" alt="${escAttr(s.caption||'snap')}">`
-    : `<video src="${escAttr(s.url)}" controls preload="metadata" playsinline></video>`;
+    : `<video src="${escAttr(s.url)}#t=0.1" muted preload="metadata" playsinline></video><span class="snap-play">▶</span>`;
   const feat=isImg&&isHeroSnap(s.id);
   const featBtn=isImg
     ? `<button class="snap-feat${feat?' on':''}" onclick="toggleHeroSnap('${s.id}')" title="${feat?'Showing on the home background — tap to remove':'Feature this photo on the home background'}">${feat?'★ On home':'☆ Home'}</button>`
     : '';
   const when=s.created_at?`<span class="snap-when">${timeAgo(s.created_at)}</span>`:'';
   return `<div class="snap${feat?' featured':''}">
-    <div class="snap-media">${media}${when}</div>
+    <div class="snap-media" onclick="openLightbox('${s.id}')" title="Open large">${media}${when}</div>
     ${featBtn}
     ${cap}
     <button class="snap-del" onclick="deleteSnap('${s.id}','${escAttr(s.path||'')}')" title="Remove">🗑</button>
   </div>`;
 }
+// ---- Lightbox: open a snap large (photos full-size, videos full-screen-able)
+let lbIndex=-1,lbTouchX=null;
+function lbList(){return snaps.filter(x=>x&&x.url);}
+function openLightbox(id){
+  const list=lbList();const i=list.findIndex(x=>x.id===id);if(i<0)return;
+  let lb=document.getElementById('lightbox');
+  if(!lb){
+    lb=document.createElement('div');lb.id='lightbox';lb.className='lightbox';
+    lb.innerHTML=`<button class="lb-close" onclick="closeLightbox()" aria-label="Close">×</button>
+      <button class="lb-nav lb-prev" onclick="lbStep(-1)" aria-label="Previous">‹</button>
+      <div class="lb-stage" id="lb-stage"></div>
+      <button class="lb-nav lb-next" onclick="lbStep(1)" aria-label="Next">›</button>
+      <div class="lb-cap" id="lb-cap"></div>`;
+    lb.addEventListener('click',e=>{if(e.target===lb||e.target.id==='lb-stage')closeLightbox();});
+    lb.addEventListener('touchstart',e=>{lbTouchX=e.touches[0].clientX;},{passive:true});
+    lb.addEventListener('touchend',e=>{if(lbTouchX==null)return;const dx=e.changedTouches[0].clientX-lbTouchX;lbTouchX=null;if(Math.abs(dx)>50)lbStep(dx<0?1:-1);},{passive:true});
+    document.body.appendChild(lb);
+  }
+  lb.style.display='flex';document.body.classList.add('lb-open');
+  lbShow(i);
+}
+function lbShow(i){
+  const list=lbList();if(!list.length)return closeLightbox();
+  lbIndex=(i+list.length)%list.length;const s=list[lbIndex];
+  const st=document.getElementById('lb-stage');
+  st.innerHTML=s.type==='video'
+    ?`<video src="${escAttr(s.url)}" controls autoplay playsinline></video>`
+    :`<img src="${escAttr(s.url)}" alt="${escAttr(s.caption||'snap')}">`;
+  document.getElementById('lb-cap').innerHTML=(s.caption?escAttr(s.caption):'')+`<span class="lb-count">${lbIndex+1} / ${list.length}</span>`;
+  document.querySelectorAll('#lightbox .lb-nav').forEach(b=>b.style.display=list.length>1?'':'none');
+}
+function lbStep(d){lbShow(lbIndex+d);}
+function closeLightbox(){
+  const lb=document.getElementById('lightbox');if(!lb)return;
+  const v=lb.querySelector('video');if(v)v.pause();
+  document.getElementById('lb-stage').innerHTML='';
+  lb.style.display='none';document.body.classList.remove('lb-open');lbIndex=-1;
+}
+document.addEventListener('keydown',e=>{
+  if(lbIndex<0)return;
+  if(e.key==='Escape')closeLightbox();else if(e.key==='ArrowRight')lbStep(1);else if(e.key==='ArrowLeft')lbStep(-1);
+});
 function renderSnaps(){
   const el=document.getElementById('snaps-grid');
   if(el){
@@ -1497,7 +1550,7 @@ function toggleHeroSnap(id){if(!requireEditor())return;
   renderSnaps();   // refreshes the grid buttons + preview + hero background
 }
 function heroImages(){
-  const imgs=['club-banner.png'];                       // existing banner always first
+  const imgs=bannerUrl()?[bannerUrl()]:[];              // club banner (if any) always first
   shuffled(heroSnapIds()).forEach(id=>{                 // featured photos in random order
     const s=snaps.find(x=>x&&x.id===id&&x.type!=='video'&&x.url);
     if(s)imgs.push(s.url);
@@ -1507,6 +1560,7 @@ function heroImages(){
 function renderHeroBg(){
   const bg=document.getElementById('mu-hero-bg');if(!bg)return;
   const imgs=heroImages();
+  if(!imgs.length){bg.innerHTML='';stopHero();return;}  // no photos: club-colour background (CSS)
   bg.innerHTML=imgs.map((u,i)=>`<div class="hero-slide${i===0?' on':''}" style="background-image:url(&quot;${String(u).replace(/"/g,'%22')}&quot;)"></div>`).join('');
   heroIndex=0;stopHero();
   if(imgs.length>1)startHero();
@@ -1573,7 +1627,7 @@ async function uploadSnap(){if(!requireEditor())return;
   const prog=document.getElementById('snap-progress');
   const isVideo=(file.type||'').startsWith('video');
   const ext=(file.name.split('.').pop()||'bin').toLowerCase().replace(/[^a-z0-9]/g,'');
-  const path=Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext;
+  const path=clubPath('snaps/'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext);
   if(btn)btn.disabled=true;if(prog)prog.textContent='Uploading…';
   const up=await supa.storage.from(SNAP_BUCKET).upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type||undefined});
   if(up.error){if(btn)btn.disabled=false;if(prog)prog.textContent='';
@@ -1623,7 +1677,7 @@ function renderSocials(){
   const items=SOCIALS.filter(x=>s[x.key]&&s[x.key].trim());
   if(!items.length){el.style.display='none';el.innerHTML='';return;}
   el.style.display='flex';
-  el.innerHTML='<div class="socials-hd">Follow Nepcali FC</div>'+items.map(x=>
+  el.innerHTML='<div class="socials-hd">Follow '+esc(clubName())+'</div>'+items.map(x=>
     `<a class="social-btn ${x.key}" href="${escAttr(socialUrl(s[x.key]))}" target="_blank" rel="noopener noreferrer" aria-label="${x.label}" title="${x.label}">${x.svg}</a>`
   ).join('');
 }
@@ -1643,9 +1697,9 @@ function toggleSocialEdit(){
 }
 
 // ---- Rolling news / important info strip (landing page) ----
-const DEFAULT_NEWS=['Welcome to Nepcali FC — explore the squad, live scores & more'];
+function defaultNews(){return ['Welcome to '+clubName()+' — explore the squad, live scores & more'];}
 let _settingsLoaded=false;
-function newsItems(){if(!_settingsLoaded)return[];const n=_settings.news;return Array.isArray(n)?n:DEFAULT_NEWS;}
+function newsItems(){if(!_settingsLoaded)return[];const n=_settings.news;return Array.isArray(n)?n:defaultNews();}
 function refreshNewsTrack(){
   const track=document.getElementById('news-track');const dots=document.getElementById('news-dots');const sec=document.getElementById('mu-news');
   if(!track||!sec)return;
@@ -1832,7 +1886,7 @@ async function finishTournament(){if(!requireEditor())return;
     : 'Save this completed tournament to history?';
   if(!confirm(msg))return;
   const record={
-    name:tour.name||'NEP Cali',
+    name:tour.name||clubShort(),
     num_teams:tour.num_teams,
     champion:champ,
     runner_up:runner,
@@ -1900,7 +1954,7 @@ function renderHistory(){
       <summary class="hist-summary">
         <div class="hist-title">
           <span class="hist-champ">🏆 ${h.champion?('Champion: '+esc(h.champion)):'No champion recorded'}</span>
-          <span class="hist-date">${esc(h.name||'NEP Cali')} • ${d}</span>
+          <span class="hist-date">${esc(h.name||clubShort())} • ${d}</span>
         </div>
         <button class="del" onclick="event.stopPropagation();event.preventDefault();deleteHistory('${h.id}')" title="Delete record">🗑</button>
       </summary>
@@ -1939,6 +1993,7 @@ function show(id,btn){
   if(id==='snaps')loadSnaps();
   if(id==='rsvp')loadPolls();
   if(id==='dashboard')renderDashboard();
+  if(id==='team')renderTeam();
   if(window.innerWidth<900)closeSidebar();
   const mi=document.querySelector('.main-inner');if(mi)mi.scrollTop=0;
   window.scrollTo(0,0);
@@ -2069,15 +2124,27 @@ function subshow(id,btn){
   if(id==='t-live'){renderMatchday();mdStartPolling();}else{mdStopPolling();}
 }
 
-if(initSupabase()){
-  applyAuthUI();
-  checkSession().catch(e=>console.error(e)).then(loadAll);
-  trackVisit();
-}
-
-// Deep-link support: open straight to a tab via URL hash (e.g. index.html#dash)
-(function(){
-  const map={dash:'dashboard',dashboard:'dashboard',cup:'tournament',tournament:'tournament',xi:'lineup',lineup:'lineup',roster:'roster',money:'money',rsvp:'rsvp',live:'matchday',matchday:'matchday'};
+// Start: find the club from the address, brand the page, then connect.
+(async function boot(){
+  if(typeof SUPABASE_URL==='undefined'||!SUPABASE_URL||SUPABASE_URL.includes('PASTE')){initSupabase();return;}
+  CLUB=await loadClub();
+  if(!CLUB){
+    // Still connect (without a club) so people can sign in and start one.
+    supa=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+    const {data}=await supa.auth.getSession();isLoggedIn=!!(data&&data.session);
+    userEmail=data&&data.session&&data.session.user&&data.session.user.email;
+    showClubMissing(currentClubSlug());
+    return;
+  }
+  applyClubBranding();
+  if(initSupabase()){
+    applyAuthUI();
+    await checkSession().catch(e=>console.error(e));
+    loadAll();
+    trackVisit();
+  }
+  // Deep-link support: open straight to a tab via URL hash (e.g. index.html#dash)
+  const map={dash:'dashboard',dashboard:'dashboard',cup:'tournament',tournament:'tournament',xi:'lineup',lineup:'lineup',roster:'roster',money:'money',rsvp:'rsvp',live:'matchday',matchday:'matchday',team:'team'};
   const tab=map[(location.hash||'').replace('#','').toLowerCase()];
   if(tab)enterApp(tab);
 })();

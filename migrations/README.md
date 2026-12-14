@@ -39,6 +39,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 | File | Effect |
 |------|--------|
 | `schema-lockdown.sql` | Anyone can **view**. Only people in the `club_admins` table can **change** anything (`coach` = everything except Money, `admin` = everything). Payment rows are admin-only; the public dashboard gets totals from `money_summary()`. Anyone can still add an RSVP answer, but can't change or delete one. Also locks photo uploads in the `snaps` bucket to admins/coaches. |
+| `schema-multiclub.sql` | Turns the site into a multi-club service. Adds `clubs` (name, address, colours, crest, banner, hero words, sponsors), `club_members` (owner / admin / coach / player), `club_invites` and `platform_admins`. Every table gets a `club_id`; existing rows become the first club (Nepcali FC). The app sends an `x-club-id` header and the database only shows and changes that club's rows. Run after `schema-lockdown.sql`. |
 
 The table files above only switch Row Level Security **on**; they no longer add
 any "anyone can edit" rules, so re-running one of them can't reopen the site.
@@ -48,23 +49,13 @@ any "anyone can edit" rules, so re-running one of them can't reopen the site.
 
 ## Adding or removing a coach / admin
 
-Run in **Supabase → SQL Editor** (use the email they sign in with, in lowercase):
+Use the **Team & club** page inside the app (owner and admins see it in the menu):
+type their email, pick Admin, Coach or Player, and send them the message it shows.
+They sign in or create an account with that email and get access straight away.
 
-```sql
--- add a coach (can edit everything except Money)
-insert into club_admins (email, role) values ('coach@example.com', 'coach')
-on conflict (email) do update set role = excluded.role;
+- Owner: everything, removes admins, hands over the club
+- Admin: everything incl. Money and club details; can invite admins
+- Coach: everything except Money and the team list
+- Player: on the team list; read-only for now
 
--- make someone an admin (also sees and edits Money)
-insert into club_admins (email, role) values ('treasurer@example.com', 'admin')
-on conflict (email) do update set role = excluded.role;
-
--- remove someone
-delete from club_admins where email = 'coach@example.com';
-
--- see the list
-select * from club_admins;
-```
-
-They need to create an account on the site (Sign in → "New here? Create an
-account") and confirm their email. Then they sign in and the edit buttons appear.
+New clubs: anyone signed in can tap **My clubs → Start a new club site** and becomes that club's owner.
