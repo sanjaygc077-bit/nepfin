@@ -5,7 +5,7 @@
 // One app serves many clubs. The club comes from the address:
 //   <club>.APP_DOMAIN      (once a domain is set in config.js)
 //   ?club=<club>           (works anywhere, e.g. GitHub Pages)
-//   DEFAULT_CLUB           (when neither is given)
+//   neither                -> the product page (js/landing.js)
 // Every database call then carries an "x-club-id" header; the
 // database only shows and changes that club's rows
 // (see migrations/schema-multiclub.sql).
@@ -29,8 +29,21 @@ function currentClubSlug(){
   if(q)return q.trim().toLowerCase();
   const d=appDomain().toLowerCase(),h=location.hostname.toLowerCase();
   if(d&&h.endsWith('.'+d)){const sub=h.slice(0,-(d.length+1));if(sub&&sub!=='www'&&!sub.includes('.'))return sub;}
-  return (typeof DEFAULT_CLUB!=='undefined'&&DEFAULT_CLUB)||'';
+  return '';
 }
+function legacyClub(){return (typeof LEGACY_CLUB!=='undefined'&&LEGACY_CLUB)||'';}
+// Address of the product page (the bare address, or the bare domain).
+function productUrl(params){
+  const d=appDomain();let base;
+  if(d&&location.hostname.toLowerCase().endsWith(d.toLowerCase()))base='https://'+d+'/';
+  else base=location.origin+location.pathname;
+  return params?base+'?'+params:base;
+}
+// Add ?key=value to an address.
+function withParam(url,k,v){const u=new URL(url);u.searchParams.set(k,v);return u.toString();}
+// The last club opened on this device, so the bare address can send people back to it.
+function rememberClub(slug){try{localStorage.setItem('cs_last_club',slug);}catch(e){}}
+function rememberedClub(){try{const s=localStorage.getItem('cs_last_club')||'';return CLUB_SLUG_RE.test(s)?s:'';}catch(e){return '';}}
 // Web address of a club's site.
 function clubUrl(slug){
   const d=appDomain();
@@ -73,11 +86,11 @@ function initials(name){
   return ((w[0]||'C')[0]+(w[1]?w[1][0]:'')).toUpperCase();
 }
 // A simple shield in the club colours, used until a crest is uploaded.
-function defaultCrest(){
-  const {primary,accent}=clubColors();
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 116"><path d="M50 3l44 14v38c0 29-20 50-44 58C26 105 6 84 6 55V17z" fill="${primary}" stroke="${accent}" stroke-width="6"/><text x="50" y="70" font-family="Arial Black,Arial,sans-serif" font-size="38" font-weight="900" fill="#fff" text-anchor="middle">${hEsc(initials(clubName()))}</text></svg>`;
+function crestSvg(name,primary,accent){
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 116"><path d="M50 3l44 14v38c0 29-20 50-44 58C26 105 6 84 6 55V17z" fill="${primary}" stroke="${accent}" stroke-width="6"/><text x="50" y="70" font-family="Arial Black,Arial,sans-serif" font-size="38" font-weight="900" fill="#fff" text-anchor="middle">${hEsc(initials(name))}</text></svg>`;
   return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }
+function defaultCrest(){const {primary,accent}=clubColors();return crestSvg(clubName(),primary,accent);}
 function crestUrl(){return (CLUB&&CLUB.crest_url)||defaultCrest();}
 function bannerUrl(){return (CLUB&&CLUB.banner_url)||'';}
 
@@ -131,7 +144,8 @@ function showClubMissing(slug){
   el.innerHTML=`<div class="login-card" style="max-width:420px;width:100%;text-align:center">
     <h1 style="font-size:20px;margin-bottom:8px">No club at this address</h1>
     <p class="muted" style="margin-bottom:16px">${slug?'There is no club called “'+hEsc(slug)+'” yet.':'This address doesn’t name a club.'}</p>
-    <button class="btn" onclick="openClubsModal()">Start a club site</button>
+    <a class="btn" href="${hEsc(productUrl('home#find'))}" style="display:inline-block;text-decoration:none">Find your club</a>
+    <a class="btn light" href="${hEsc(productUrl('start=1'))}" style="display:inline-block;text-decoration:none;margin-left:6px">Start a club site</a>
   </div>`;
 }
 
@@ -143,8 +157,9 @@ async function renderClubsModal(){
   const body=document.getElementById('clubs-modal-body');
   if(!supa){body.innerHTML='<div class="muted">Not connected.</div>';return;}
   if(!isLoggedIn){
-    body.innerHTML=`<p class="muted" style="margin-bottom:14px">Sign in (or create a free account) first. Then you can start your club’s own site — you’ll be its owner and can invite your admins, coaches and players.</p>
-      <button class="btn" onclick="closeClubsModal();openLogin()">Sign in / create account</button>`;
+    body.innerHTML=`<p class="muted" style="margin-bottom:14px">Sign in to see the clubs you help run, or start your own club’s site — you’ll be its owner and can invite your admins, coaches and players.</p>
+      <button class="btn" onclick="closeClubsModal();openLogin()">Sign in</button>
+      <a class="btn light" href="${hEsc(productUrl('start=1'))}" style="display:inline-block;text-decoration:none;margin-left:6px">Start a club site</a>`;
     return;
   }
   body.innerHTML='<div class="muted">Loading…</div>';
@@ -154,28 +169,8 @@ async function renderClubsModal(){
     :'<div class="muted" style="margin-bottom:10px">You’re not on any club’s team yet.</div>';
   body.innerHTML=`<div class="card-hd" style="margin-bottom:8px">Your clubs</div>${list}
     <div class="card-hd" style="margin:18px 0 8px">Start a new club site</div>
-    <label>Club name</label>
-    <input id="nc-name" type="text" maxlength="60" placeholder="e.g. Riverside United" oninput="ncNameInput()">
-    <label>Web address</label>
-    <input id="nc-slug" type="text" maxlength="40" placeholder="riverside-united" oninput="this.dataset.touched=1;ncPreview()">
-    <div class="muted" id="nc-preview" style="font-size:12px;margin:-4px 0 12px"></div>
-    <button class="btn" id="nc-btn" onclick="createClub()">Create club</button>
-    <div class="err" id="nc-err"></div>`;
-}
-function ncNameInput(){const s=document.getElementById('nc-slug');if(!s.dataset.touched)s.value=slugify(document.getElementById('nc-name').value);ncPreview();}
-function ncPreview(){const s=slugify(document.getElementById('nc-slug').value);document.getElementById('nc-preview').textContent=s?'Your site: '+clubUrl(s):'';}
-async function createClub(){
-  const name=document.getElementById('nc-name').value.trim();
-  const slug=slugify(document.getElementById('nc-slug').value);
-  const err=document.getElementById('nc-err');err.style.display='none';
-  const fail=m=>{err.textContent=m;err.style.display='block';};
-  if(name.length<2)return fail('Type the club name.');
-  if(!CLUB_SLUG_RE.test(slug))return fail('Web address: 3–40 letters, numbers or dashes.');
-  const btn=document.getElementById('nc-btn');btn.disabled=true;btn.textContent='Creating…';
-  const {error}=await supa.rpc('create_club',{p_name:name,p_slug:slug});
-  btn.disabled=false;btn.textContent='Create club';
-  if(error)return fail(error.message);
-  location.href=clubUrl(slug)+'#team';
+    <p class="muted" style="margin-bottom:10px">Takes about two minutes: name, colours and crest. You’ll be the owner.</p>
+    <a class="btn" href="${hEsc(productUrl('start=1'))}" style="display:inline-block;text-decoration:none">Start a club site</a>`;
 }
 
 // ---- Team & club screen ----------------------------------------------------

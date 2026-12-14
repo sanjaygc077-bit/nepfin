@@ -134,7 +134,7 @@ async function doAuth(){
   const password=document.getElementById('password').value;
   const err=document.getElementById('auth-err');err.style.display='none';
   if(!email||!password){err.textContent='Enter email and password';err.style.display='block';return;}
-  const res=isSignup?await supa.auth.signUp({email,password}):await supa.auth.signInWithPassword({email,password});
+  const res=isSignup?await supa.auth.signUp({email,password,options:{emailRedirectTo:pageUrl()}}):await supa.auth.signInWithPassword({email,password});
   if(res.error){err.textContent=res.error.message;err.style.display='block';return;}
   if(isSignup&&!res.data.session){err.style.color='#16a34a';err.textContent='Account created. Check email to confirm, then sign in.';err.style.display='block';toggleMode();return;}
   isLoggedIn=true;
@@ -1824,7 +1824,7 @@ function renderRSVP(){
   }).join('');
 }
 function pollShareText(p){
-  const url=location.origin+location.pathname+'#rsvp';
+  const url=(CLUB?clubUrl(CLUB.slug):pageUrl())+'#rsvp';
   return `⚽ ${p.question}${p.when_text?(' — '+p.when_text):''}\nRSVP here (add your +1s): ${url}`;
 }
 function shareViber(pollId){
@@ -2127,6 +2127,8 @@ function subshow(id,btn){
 // Start: find the club from the address, brand the page, then connect.
 (async function boot(){
   if(typeof SUPABASE_URL==='undefined'||!SUPABASE_URL||SUPABASE_URL.includes('PASTE')){initSupabase();return;}
+  // No club in the address: the product page (js/landing.js).
+  if(!currentClubSlug()){landingBoot();return;}
   CLUB=await loadClub();
   if(!CLUB){
     // Still connect (without a club) so people can sign in and start one.
@@ -2137,11 +2139,13 @@ function subshow(id,btn){
     return;
   }
   applyClubBranding();
+  rememberClub(CLUB.slug);
   if(initSupabase()){
     applyAuthUI();
     await checkSession().catch(e=>console.error(e));
     loadAll();
     trackVisit();
+    if(new URLSearchParams(location.search).has('welcome'))showNewClubWelcome();
   }
   // Deep-link support: open straight to a tab via URL hash (e.g. index.html#dash)
   const map={dash:'dashboard',dashboard:'dashboard',cup:'tournament',tournament:'tournament',xi:'lineup',lineup:'lineup',roster:'roster',money:'money',rsvp:'rsvp',live:'matchday',matchday:'matchday',team:'team'};

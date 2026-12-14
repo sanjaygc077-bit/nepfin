@@ -29,8 +29,11 @@ Other bits:
 ```
 nepfin/
 ├── index.html              # Page layout
-├── js/app.js               # App logic
-├── css/styles.css          # Styles
+├── js/app.js               # App logic (a club's site)
+├── js/club.js              # Which club, its branding, Team & club page
+├── js/landing.js           # Product page + "Create your club" wizard
+├── css/styles.css          # Styles (club site)
+├── css/landing.css         # Styles (product page)
 ├── config.js               # Supabase URL + anon key
 ├── club-banner.png         # Landing page banner
 └── migrations/             # All database SQL — see migrations/README.md
@@ -76,6 +79,15 @@ Or just open `index.html` directly in a browser.
 - **Money transactions**: editing is login-gated in the UI.
 
 > Note: payments are publicly *readable* by design so the dashboard can show money totals. Don't store anything sensitive you wouldn't want public.
+
+## Addresses
+
+- `…/nepfin/?club=<address>` — a club's site (e.g. `?club=nepcali`).
+- `…/nepfin/?home` — the product page: what the app does, **Create your club**, **Find my club**.
+- `…/nepfin/?start=1` — the product page with the setup wizard open.
+- `…/nepfin/` (no club) — the product page for new visitors. Old links like
+  `…/nepfin/#rsvp`, and anyone whose device has opened a club before, are sent on
+  to that club (`LEGACY_CLUB` in `config.js` for links from before clubs existed).
 
 ## Deployment
 

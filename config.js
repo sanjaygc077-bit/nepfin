@@ -18,8 +18,12 @@ const SUPABASE_ANON_KEY = "sb_publishable_bY_R9mm6nyQCkmsoua2ilA_GvxoZE_4";
 //   APP_DOMAIN   once you own a domain with wildcard subdomains, put it
 //                here (e.g. "clubsite.app") and each club lives at
 //                <club>.clubsite.app. Leave "" to use ?club=<address>.
-//   DEFAULT_CLUB the club shown when the address doesn't name one.
+//   LEGACY_CLUB  the club that lived at the bare address before the product
+//                page existed. Old links like ".../nepfin/#rsvp" and people
+//                who have visited it before are sent there. "" = nobody.
+// The bare address (no ?club=) shows the product page: what APP_NAME does
+// and "Create your club". Add ?home to always see it.
 // ============================================================
 const APP_NAME     = "ClubSite";
 const APP_DOMAIN   = "";
-const DEFAULT_CLUB = "nepcali";
+const LEGACY_CLUB  = "nepcali";

@@ -20,7 +20,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=18">
+<link rel="stylesheet" href="css/styles.css?v=19">
+<link rel="stylesheet" href="css/landing.css?v=1">
+<script>/* no ?club= → product page; hide the club home until we know */if(!/[?&]club=/.test(location.search))document.documentElement.classList.add('no-club');</script>
 </head>
 <body>
 
@@ -56,6 +58,9 @@
 </div>
 
 <div id="club-missing" style="display:none"></div>
+
+<!-- Product page: shown when the address names no club (js/landing.js) -->
+<div id="product" style="display:none"></div>
 
 <div id="welcome">
   <a class="sponsor-bar" id="sponsor-bar" href="#" target="_blank" rel="noopener noreferrer" style="display:none">
@@ -189,7 +194,7 @@
     </div>
     <div class="est-line" id="est-line"></div>
   </section>
-  <div class="welcome-foot"><span data-club="footer"></span><div class="newclub-link"><a onclick="openClubsModal()">Run a club? Start your own club site →</a></div></div>
+  <div class="welcome-foot"><span data-club="footer"></span><div class="newclub-link"><a onclick="openClubsModal()">My clubs</a> · <a id="made-with" href="?home">Run a club? Get your own club site →</a></div></div>
 </div>
 
 <div id="app" class="shell" style="display:none">
@@ -563,8 +568,9 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=2"></script>
-<script src="js/club.js?v=1"></script>
-<script src="js/app.js?v=12"></script>
+<script src="config.js?v=3"></script>
+<script src="js/club.js?v=2"></script>
+<script src="js/landing.js?v=1"></script>
+<script src="js/app.js?v=13"></script>
 </body>
 </html>
