@@ -1,0 +1,12 @@
+# Database tests (local only)
+
+Checks the multi-club access rules on a throwaway local Postgres — never on the live database.
+
+```bash
+createdb t
+psql -d t -f supabase-stub.sql          # fake auth/storage schemas and roles
+# run ../schema*.sql in the order from ../apply.sh (lockdown last), then:
+psql -d t -f sample-data.sql            # same row counts as the live club
+psql -d t -f ../schema-multiclub.sql
+psql -d t -f multiclub-access-test.sql  # prints PASS / FAIL per rule (85 checks)
+```
