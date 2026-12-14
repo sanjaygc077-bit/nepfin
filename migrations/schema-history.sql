@@ -25,12 +25,7 @@ create table if not exists tournament_history (
 -- For databases created before final_match existed, add the column in place.
 alter table tournament_history add column if not exists final_match jsonb;
 
--- Same access model as the live tournament tables: anyone can
--- read and write (no login needed).
+-- Anyone can read; only club admins/coaches can write (schema-lockdown.sql).
 alter table tournament_history enable row level security;
 
-drop policy if exists "public all tournament_history" on tournament_history;
-create policy "public all tournament_history"
-  on tournament_history for all
-  to anon, authenticated
-  using (true) with check (true);
+-- Access rules (who can read / edit) live in schema-lockdown.sql — run that last.

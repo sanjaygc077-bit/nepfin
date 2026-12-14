@@ -23,13 +23,9 @@ create table if not exists club_settings (
 -- Public read + write, same as the tournament tables.
 alter table club_settings enable row level security;
 
-drop policy if exists "public all club_settings" on club_settings;
-create policy "public all club_settings"
-  on club_settings for all
-  to anon, authenticated
-  using (true) with check (true);
-
 -- Make sure the single row exists.
 insert into club_settings (id, data)
 values (1, '{}'::jsonb)
 on conflict (id) do nothing;
+
+-- Access rules (who can read / edit) live in schema-lockdown.sql — run that last.

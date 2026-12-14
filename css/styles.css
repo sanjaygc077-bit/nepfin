@@ -640,3 +640,19 @@ tr:last-child td{border-bottom:none}
 .fm-team-right .fm-scorers{align-items:flex-end}
 .fm-scorer{font-size:12px;color:var(--muted)}
 .fm-none{color:var(--muted2);font-style:italic}
+
+/* ---- Read-only for visitors ----
+   body.can-edit is set only for club admins/coaches (see canEdit() in app.js).
+   The database enforces the same rule; this just stops visitors seeing
+   buttons that would fail. */
+body:not(.can-edit) .edit-only{display:none!important}
+body:not(.can-edit) :is(
+  [onclick^="delete"],[onclick*=";deleteHistory("],[onclick*=";deleteResult("],[onclick^="remove"],[onclick^="editPlayer"],[onclick^="doneEdit"],
+  [onclick^="addGoal"],[onclick^="addPenScorer"],[onclick^="cmDelEvent"],[onclick^="delNewsItem"],
+  [onclick^="toggleHeroSnap"],[onclick^="setSetupCount"]
+){display:none!important}
+body:not(.can-edit) :is(
+  [onchange^="saveScore"],[onchange^="savePenScore"],[onchange^="setGoalField"],[onchange^="setPenField"],
+  [onchange^="setPick"],[onchange^="setFormation"],[onchange^="updatePlayer"],[onchange^="setPlayerRating"],
+  [onchange^="cmSetEvent"],[oninput^="cmSetEvent"],[onchange^="saveTournamentInfo"],[onchange^="mdSetStatus"]
+){pointer-events:none;background:transparent;border-color:transparent;-webkit-appearance:none;appearance:none}

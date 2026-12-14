@@ -50,10 +50,32 @@ function toggleMode(){
 }
 let isLoggedIn=false;
 
-// Emails allowed to view/edit the Money section. Add more members here.
+// Who can change things. The real check is in the database (the club_admins
+// table, see migrations/schema-lockdown.sql); this only decides what the UI shows.
+//   'admin' = everything, including Money · 'coach' = everything except Money
+//   null    = visitor / signed-in fan: read-only (can still RSVP)
+// MONEY_EDITORS is only a fallback for before the lockdown SQL has been run.
 const MONEY_EDITORS=['sanjay.gc09@gmail.com'];
-let userEmail=null;
-function canEditMoney(){return !!userEmail && MONEY_EDITORS.includes(userEmail.trim().toLowerCase());}
+let userEmail=null,userRole=null;
+function canEditMoney(){return userRole==='admin';}
+function canEdit(){return userRole==='admin'||userRole==='coach';}
+async function loadRole(){
+  userRole=null;
+  if(!isLoggedIn||!supa)return applyRoleUI();
+  const {data,error}=await supa.rpc('my_club_role');
+  if(!error)userRole=data||null;
+  else if(userEmail&&MONEY_EDITORS.includes(userEmail.trim().toLowerCase()))userRole='admin';
+  applyRoleUI();
+}
+function applyRoleUI(){document.body.classList.toggle('can-edit',canEdit());document.body.classList.toggle('can-money',canEditMoney());}
+// Call at the top of anything that writes. Visitors get the sign-in box;
+// signed-in non-admins get told who can make changes.
+function requireEditor(){
+  if(canEdit())return true;
+  if(!isLoggedIn){openLogin();return false;}
+  alert('Only club admins and coaches can make changes.\n\nSigned in as: '+(userEmail||'unknown')+'\nAsk the club admin to add your email.');
+  return false;
+}
 
 function openLogin(){document.getElementById('login-modal').style.display='flex';}
 function closeLogin(){document.getElementById('login-modal').style.display='none';}
@@ -95,7 +117,7 @@ async function updatePassword(){
   userEmail=(data&&data.session&&data.session.user&&data.session.user.email)||userEmail;
   document.getElementById('auth-btn').textContent='Sign out';
   err.style.color='#16a34a';err.textContent='Password updated — you’re signed in.';err.style.display='block';
-  setTimeout(()=>{setRecoveryUI(false);closeLogin();loadPrivate();},1300);
+  setTimeout(async()=>{setRecoveryUI(false);closeLogin();await loadRole();loadAll();},1300);
 }
 async function doAuth(){
   if(recoveryMode){return updatePassword();}
@@ -110,12 +132,14 @@ async function doAuth(){
   userEmail=(res.data.user&&res.data.user.email)||email;
   closeLogin();
   document.getElementById('auth-btn').textContent='Sign out';
-  loadPrivate();
+  await loadRole();
+  loadAll();
 }
 async function doLogout(){await supa.auth.signOut();location.reload();}
 async function checkSession(){
   const {data}=await supa.auth.getSession();
-  if(data.session){isLoggedIn=true;userEmail=data.session.user&&data.session.user.email;document.getElementById('auth-btn').textContent='Sign out';loadPrivate();}
+  if(data.session){isLoggedIn=true;userEmail=data.session.user&&data.session.user.email;document.getElementById('auth-btn').textContent='Sign out';}
+  await loadRole();
 }
 
 // Tabs that need login. If not logged in, open the modal instead of switching.
@@ -132,7 +156,7 @@ function gatedShow(id,btn){
 function showApp(){loadAll();}
 
 async function loadPlayers(){const {data,error}=await supa.from('players').select('*').order('team').order('jersey_no');if(error){console.error(error);return[];}return data;}
-async function addPlayer(){
+async function addPlayer(){if(!requireEditor())return;
   const name=document.getElementById('p-name').value.trim();
   if(!name){alert('Enter a name');return;}
   const {error}=await supa.from('players').insert({name,team:document.getElementById('p-team').value,position:document.getElementById('p-pos').value,jersey_no:parseInt(document.getElementById('p-jersey').value)||null});
@@ -140,8 +164,8 @@ async function addPlayer(){
   document.getElementById('p-name').value='';document.getElementById('p-jersey').value='';
   loadAll();
 }
-async function deletePlayer(id){if(!confirm('Remove this player?'))return;await supa.from('players').delete().eq('id',id);loadAll();}
-async function updatePlayer(id,field,val){
+async function deletePlayer(id){if(!requireEditor())return;if(!confirm('Remove this player?'))return;await supa.from('players').delete().eq('id',id);loadAll();}
+async function updatePlayer(id,field,val){if(!requireEditor())return;
   if(field==='jersey_no'){val=(''+val).trim();val=val===''?null:(parseInt(val)||null);}
   else if(field==='team'||field==='position'){val=val===''?null:val;}
   else if(field==='name'){val=val.trim();if(!val){alert('Name cannot be empty');loadAll();return;}}
@@ -151,11 +175,21 @@ async function updatePlayer(id,field,val){
   if(field==='team')renderRoster(_players);
   renderDashboard();
 }
-function escAttr(s){return (s||'').replace(/"/g,'&quot;');}
+// Escape any user-entered text before it goes into innerHTML (text or attribute).
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function escAttr(s){return esc(s);}
 function teamOpts(sel){return '<option value="">— team —</option>'+IDS.map(id=>`<option value="${id}" ${sel===id?'selected':''}>Team ${id}</option>`).join('');}
 function posOpts(sel){return '<option value="">— pos —</option>'+['GK','DEF','MID','FWD'].map(o=>`<option value="${o}" ${sel===o?'selected':''}>${o}</option>`).join('');}
 
-async function loadPayments(){const {data,error}=await supa.from('payments').select('*, players(name, team)').order('created_at',{ascending:false});if(error){console.error(error);return[];}return data;}
+let _moneySummary=null;
+async function loadPayments(){
+  _moneySummary=null;
+  if(!canEditMoney()){
+    const r=await supa.rpc('money_summary');
+    if(!r.error&&r.data){const row=Array.isArray(r.data)?r.data[0]:r.data;if(row)_moneySummary=row;}
+    if(_moneySummary)return[];
+  }
+  const {data,error}=await supa.from('payments').select('*, players(name, team)').order('created_at',{ascending:false});if(error){console.error(error);return[];}return data;}
 async function addPayment(){
   if(!canEditMoney()){alert('You are not authorized to edit the Money section.');return;}
   const player_id=document.getElementById('m-player').value;
@@ -186,8 +220,11 @@ async function deletePayment(id){if(!canEditMoney()){alert('You are not authoriz
 async function loadTournament(){
   let {data}=await supa.from('tournaments').select('*').order('created_at',{ascending:false});
   if(!data||!data.length){
-    const ins=await supa.from('tournaments').insert({name:'NEP Cali',num_teams:4,team_names:{}}).select().single();
-    tour=ins.data;data=[tour];
+    tour=null;
+    if(canEdit()){const ins=await supa.from('tournaments').insert({name:'NEP Cali',num_teams:4,team_names:{}}).select().single();tour=ins.data;}
+    // Visitors can't create rows: show an empty cup instead of crashing the page.
+    if(!tour){tour={id:null,name:'NEP Cali',num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};return;}
+    data=[tour];
   }
   // Pick the newest tournament, but if it has no fixtures fall back to one that
   // does. Duplicate/empty tournament rows can exist (e.g. a race on first load),
@@ -202,7 +239,7 @@ async function loadTournament(){
       if(r.data&&r.data.length){tour=t;tMatches=r.data;break;}
     }
   }
-  if(!tMatches.length){await buildFixtures(tour.num_teams);}
+  if(!tMatches.length&&canEdit()){await buildFixtures(tour.num_teams);}
   const g=await supa.from('goals').select('*');
   tGoals=g.data||[];
   setupNum=tour.num_teams;setupNames=Object.assign({},tour.team_names||{});
@@ -227,7 +264,7 @@ async function buildFixtures(n){
   tMatches=m.data||[];
 }
 
-async function generateTournament(){
+async function generateTournament(){if(!requireEditor())return;
   const names={};
   for(let i=0;i<setupNum;i++){const id=IDS[i];if(setupNames[id]&&setupNames[id].trim())names[id]=setupNames[id].trim();}
   await supa.from('tournaments').update({num_teams:setupNum,team_names:names}).eq('id',tour.id);
@@ -239,7 +276,7 @@ async function generateTournament(){
   subshow('t-scores',document.querySelectorAll('.subnav-btn')[0]);
 }
 
-async function saveScore(matchId,side,val){
+async function saveScore(matchId,side,val){if(!requireEditor())return;
   const v=val.trim()===''?null:Math.max(0,parseInt(val)||0);
   const col=side==='h'?'home_goals':'away_goals';
   await supa.from('matches').update({[col]:v}).eq('id',matchId);
@@ -247,7 +284,7 @@ async function saveScore(matchId,side,val){
   const changed=await ensureKnockouts();
   if(changed){renderTournament();}else{renderTable();updatePlayedBadge(matchId);}
 }
-async function addGoal(matchId){
+async function addGoal(matchId){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);
   const ins=await supa.from('goals').insert({match_id:matchId,team:m.home_team,scorer:''}).select().single();
   if(ins.data){tGoals.push(ins.data);renderMatchGoals(matchId);}
@@ -259,7 +296,7 @@ async function addGoal(matchId){
 // standings; once a knockout match has a score its teams are left alone.
 let _koBusy=false;
 async function ensureKnockouts(){
-  if(!tour||_koBusy)return false;
+  if(!tour||!tour.id||_koBusy||!canEdit())return false;
   const league=tMatches.filter(isLeague);
   if(!league.length||!league.every(isPlayed))return false;
   const rows=computeStandings();
@@ -287,39 +324,39 @@ async function ensureKnockouts(){
   }finally{_koBusy=false;}
   return changed;
 }
-async function setGoalField(goalId,field,val){
+async function setGoalField(goalId,field,val){if(!requireEditor())return;
   const g=tGoals.find(x=>x.id===goalId);if(g){g[field]=val;}
   await supa.from('goals').update({[field]:val}).eq('id',goalId);
   renderScorers();
 }
-async function removeGoal(goalId){
+async function removeGoal(goalId){if(!requireEditor())return;
   await supa.from('goals').delete().eq('id',goalId);
   tGoals=tGoals.filter(g=>g.id!==goalId);
   renderScorers();
 }
 
 // ---- Penalty shootout (knockout tiebreaker) ----
-async function savePenScore(matchId,side,val){
+async function savePenScore(matchId,side,val){if(!requireEditor())return;
   const v=val.trim()===''?null:Math.max(0,parseInt(val)||0);
   const col=side==='h'?'pens_home':'pens_away';
   await supa.from('matches').update({[col]:v}).eq('id',matchId);
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
   renderTable();
 }
-async function addPenScorer(matchId){
+async function addPenScorer(matchId){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);if(!m)return;
   if(!Array.isArray(m.pen_scorers))m.pen_scorers=[];
   m.pen_scorers.push({team:m.home_team,scorer:''});
   await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
   renderPenScorers(matchId);
 }
-async function setPenField(matchId,idx,field,val){
+async function setPenField(matchId,idx,field,val){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);
   if(!m||!Array.isArray(m.pen_scorers)||!m.pen_scorers[idx])return;
   m.pen_scorers[idx][field]=val;
   await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
 }
-async function removePenScorer(matchId,idx){
+async function removePenScorer(matchId,idx){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);
   if(!m||!Array.isArray(m.pen_scorers))return;
   m.pen_scorers.splice(idx,1);
@@ -327,20 +364,15 @@ async function removePenScorer(matchId,idx){
   renderPenScorers(matchId);
 }
 
-function teamBadge(t){return `<span class="badge">${t||'?'}</span>`}
+function teamBadge(t){return `<span class="badge">${esc(t||'?')}</span>`}
 
 async function loadAll(){
-  await loadTournament();
-  await ensureKnockouts();
-  renderTournament();
-  loadHistory();
-  await loadSettings();
-  renderDashboardExtras();
+  // Everything below is independent, so fetch it all at once instead of one
+  // after another (the home page stats used to sit at 0 until the last one).
+  const cup=(async()=>{try{await loadTournament();await ensureKnockouts();}catch(e){console.error(e);}renderTournament();})();
+  const settings=(async()=>{await loadSettings();_settingsLoaded=true;renderDashboardExtras();updateWelcomeStats();})();
+  await Promise.all([cup,settings,loadHistory(),loadPolls(),loadResults(),loadSnaps(),loadPrivate()]);
   updateWelcomeStats();
-  loadPolls();
-  loadResults();
-  loadSnaps();
-  loadPrivate();
 }
 // Roster + Dashboard are public to read; Money tab is gated in the UI.
 // Writes (add/delete player, payments) are still restricted by Supabase rules.
@@ -362,7 +394,7 @@ async function loadSettings(){
     if(!error){
       _settingsBackend='supabase';
       if(data){_settings=data.data||{};}
-      else{_settings={};try{await supa.from('club_settings').insert({id:1,data:{}});}catch(e){}}
+      else{_settings={};if(canEdit()){try{await supa.from('club_settings').insert({id:1,data:{}});}catch(e){}}}
       return;
     }
   }
@@ -370,6 +402,7 @@ async function loadSettings(){
   try{_settings=JSON.parse(localStorage.getItem(SETTINGS_LS)||'{}');}catch(e){_settings={};}
 }
 async function saveSettings(){
+  if(!canEdit())return;
   if(_settingsBackend==='supabase'&&supa){
     const {error}=await supa.from('club_settings').update({data:_settings,updated_at:new Date().toISOString()}).eq('id',1);
     if(error){try{localStorage.setItem(SETTINGS_LS,JSON.stringify(_settings));}catch(e){}}
@@ -476,7 +509,7 @@ function renderDashLatest(){
     }else ls.innerHTML='<div class="empty">No snaps yet</div>';
   }
 }
-function saveTournamentInfo(){
+function saveTournamentInfo(){if(!requireEditor())return;
   _settings.next_tournament={name:document.getElementById('ut-name').value.trim(),date:document.getElementById('ut-date').value};
   saveSettings();renderCountdown();
 }
@@ -490,7 +523,7 @@ function renderCountdown(){
     : days===0?`${nm} is today! ⚽`
     : `${nm} was on ${fmtDate(t.date)}.`;
 }
-function addEvent(){
+function addEvent(){if(!requireEditor())return;
   const name=document.getElementById('ev-name').value.trim();
   const date=document.getElementById('ev-date').value;
   if(!name){alert('Enter an event name');return;}
@@ -499,7 +532,7 @@ function addEvent(){
   document.getElementById('ev-name').value='';document.getElementById('ev-date').value='';
   saveSettings();renderEvents();
 }
-function deleteEvent(id){_settings.events=(_settings.events||[]).filter(e=>e.id!==id);saveSettings();renderEvents();}
+function deleteEvent(id){if(!requireEditor())return;_settings.events=(_settings.events||[]).filter(e=>e.id!==id);saveSettings();renderEvents();}
 function renderEvents(){
   const el=document.getElementById('ev-list');if(!el)return;
   const evs=(_settings.events||[]).slice().sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
@@ -510,8 +543,8 @@ function renderEvents(){
 
 // ---- Starting XI ----
 function getXI(){if(!_settings.starting_xi)_settings.starting_xi={formation:'4-3-3',picks:[]};return _settings.starting_xi;}
-function setFormation(f){const xi=getXI();xi.formation=f;saveSettings();renderLineup();}
-function setPick(i,name){const xi=getXI();if(!xi.picks)xi.picks=[];xi.picks[i]=name;saveSettings();renderLineup();}
+function setFormation(f){if(!requireEditor())return;const xi=getXI();xi.formation=f;saveSettings();renderLineup();}
+function setPick(i,name){if(!requireEditor())return;const xi=getXI();if(!xi.picks)xi.picks=[];xi.picks[i]=name;saveSettings();renderLineup();}
 function renderLineup(){
   const xi=getXI();
   if(!FORMATIONS[xi.formation])xi.formation='4-3-3';
@@ -548,10 +581,11 @@ function renderLineup(){
 }
 // Roster editing is open to everyone, so the add form is always shown.
 function applyAuthUI(){
+  applyRoleUI();
   const addCard=document.getElementById('roster-add-card');
-  if(addCard)addCard.style.display='block';
+  if(addCard)addCard.style.display=canEdit()?'block':'none';
   // Social links: everyone sees the icons, but only the Money admin can edit.
-  const canAdmin=canEditMoney();
+  const canAdmin=canEdit();
   const socialCard=document.getElementById('social-card');
   if(socialCard)socialCard.style.display=canAdmin?'block':'none';
   const socialEdit=document.getElementById('social-edit-wrap');
@@ -596,13 +630,13 @@ function renderRoster(players){
       const edit=`<button class="del" style="color:var(--gold-l)" onclick="editPlayer('${p.id}')">✏️</button><button class="del" onclick="deletePlayer('${p.id}')">🗑</button>`;
       const open=_openPlayers.has(p.id);
       return `<div class="list-row">
-        <div class="player-info pl-clickable" onclick="togglePlayer('${p.id}')"><div class="player-name">${lead}${p.name} <span class="pl-cam">${cam}</span> <span class="pl-arrow">${open?'▴':'▾'}</span></div>${meta}</div>
+        <div class="player-info pl-clickable" onclick="togglePlayer('${p.id}')"><div class="player-name">${lead}${esc(p.name)} <span class="pl-cam">${cam}</span> <span class="pl-arrow">${open?'▴':'▾'}</span></div>${meta}</div>
         ${edit}</div>
         <div class="pd" id="pd-${p.id}" style="display:${open?'block':'none'}">${playerDetailHTML(p)}</div>`;
     }).join('');
   }
   const sel=document.getElementById('m-player');
-  sel.innerHTML='<option value="">Select player…</option>'+players.map(p=>`<option value="${p.id}">${p.name} (Team ${p.team||'?'})</option>`).join('');
+  sel.innerHTML='<option value="">Select player…</option>'+players.map(p=>`<option value="${p.id}">${esc(p.name)} (Team ${esc(p.team||'?')})</option>`).join('');
 }
 function editPlayer(id){_editId=id;renderRoster(_players);}
 function doneEdit(){_editId=null;renderRoster(_players);}
@@ -625,7 +659,7 @@ function playerDetailHTML(p){
     <div class="pd-body">
       <div class="pd-name">${escAttr(p.name)}</div>
       ${info?`<div class="pd-meta">${escAttr(info)}</div>`:''}
-      <div class="pd-actions">
+      <div class="pd-actions edit-only">
         <label class="pd-btn">${changeLbl}<input type="file" accept="image/*" style="display:none" onchange="uploadPlayerPhoto('${p.id}',this)"></label>
         ${p.photo_url?`<button class="pd-btn pd-btn-rm" onclick="removePlayerPhoto('${p.id}')">Remove</button>`:''}
       </div>
@@ -637,7 +671,7 @@ function playerDetailHTML(p){
 // everyone else sees the values read-only.
 function ratingCardHTML(p){
   const r=p.ratings||{};
-  const admin=canEditMoney();
+  const admin=canEdit();
   const stats=[['PAC','pac'],['SHO','sho'],['PAS','pas'],['DRI','dri'],['DEF','def'],['PHY','phy']];
   const nums=stats.map(s=>r[s[1]]).filter(v=>typeof v==='number');
   const computed=nums.length?Math.round(nums.reduce((a,b)=>a+b,0)/nums.length):null;
@@ -663,7 +697,7 @@ function ratingCardHTML(p){
     ${admin?'<div class="rc-note">Editable by admins · visible to everyone. Leave blank to hide a stat.</div>':''}
   </div>`;
 }
-async function setPlayerRating(id,key,val){
+async function setPlayerRating(id,key,val){if(!requireEditor())return;
   if(!supa)return;
   const p=_players.find(x=>x.id===id);if(!p)return;
   const r=Object.assign({},p.ratings||{});
@@ -674,7 +708,7 @@ async function setPlayerRating(id,key,val){
   if(error){alert(error.message+'\n\nIf it mentions a missing column, run migrations/schema-player-photos.sql in Supabase.');return;}
   renderRoster(_players);
 }
-async function uploadPlayerPhoto(id,input){
+async function uploadPlayerPhoto(id,input){if(!requireEditor())return;
   if(!supa){alert('Not connected to the database.');return;}
   const file=input&&input.files&&input.files[0];
   if(!file)return;
@@ -693,7 +727,7 @@ async function uploadPlayerPhoto(id,input){
   if(old&&old!==path)await supa.storage.from(SNAP_BUCKET).remove([old]);
   await loadAll();
 }
-async function removePlayerPhoto(id){
+async function removePlayerPhoto(id){if(!requireEditor())return;
   if(!supa)return;
   if(!confirm('Remove this player’s photo?'))return;
   const old=(_players.find(x=>x.id===id)||{}).photo_path;
@@ -720,7 +754,7 @@ function renderMoney(players,payments){
     const baseMeta=p.players?(p.note||'—'):(isExpense?'Club expense':(p.note||'—'));
     const meta=dstr?`${dstr} · ${baseMeta}`:baseMeta;
     const pill=isExpense?'<span class="pill pill-due">Expense</span>':`<span class="pill ${p.paid?'pill-paid':'pill-due'}">${p.paid?'Paid':'Owed'}</span>`;
-    return `<div class="list-row"><div class="player-info"><div class="player-name">${nm}</div><div class="player-meta">${meta}</div></div>
+    return `<div class="list-row"><div class="player-info"><div class="player-name">${esc(nm)}</div><div class="player-meta">${esc(meta)}</div></div>
       <div style="text-align:right"><div class="pay-amt ${p.amount>=0?'pos':'neg'}">${p.amount<0?'-':''}$${Math.abs(p.amount).toFixed(2)}</div>
       ${pill}</div>
       <button class="del" onclick="deletePayment('${p.id}')">🗑</button></div>`;
@@ -730,6 +764,7 @@ function renderMoney(players,payments){
 function renderMoneyStats(players,payments){
   players=players||[];payments=payments||[];
   let collected=0,spent=0,owed=0;
+  if(_moneySummary&&!payments.length){collected=Number(_moneySummary.collected)||0;spent=Number(_moneySummary.spent)||0;owed=Number(_moneySummary.owed)||0;}
   payments.forEach(p=>{
     const a=Number(p.amount)||0;
     if(!p.paid){owed+=a;return;}
@@ -766,7 +801,7 @@ function renderSetup(){
   const cg=document.getElementById('t-count-grid');
   cg.innerHTML=[3,4,5,6,7].map(n=>`<button class="count-btn ${n===setupNum?'on':''}" onclick="setSetupCount(${n})">${n}</button>`).join('');
   let html='';
-  for(let i=0;i<setupNum;i++){const id=IDS[i];const val=setupNames[id]!==undefined?setupNames[id]:('Team '+id);html+=`<div class="tname-row">${teamBadge(id)}<input type="text" style="margin:0" value="${(val||'').replace(/"/g,'&quot;')}" oninput="setupNames['${id}']=this.value"></div>`;}
+  for(let i=0;i<setupNum;i++){const id=IDS[i];const val=setupNames[id]!==undefined?setupNames[id]:('Team '+id);html+=`<div class="tname-row">${teamBadge(id)}<input type="text" style="margin:0" value="${esc(val)}" oninput="setupNames['${id}']=this.value"></div>`;}
   document.getElementById('t-team-names').innerHTML=html;
 }
 function setSetupCount(n){setupNum=n;renderSetup();}
@@ -785,11 +820,11 @@ function matchCardHTML(m,title){
       <div class="match-hd"><span>${title}</span>
         <span class="pill ${played?'pill-played':'pill-not'}" id="badge-${m.id}">${played?'✓ Played':'Not played'}</span></div>
       <div class="match-row">
-        <div class="tn">${teamBadge(m.home_team)} ${teamName(m.home_team)}</div>
+        <div class="tn">${teamBadge(m.home_team)} ${esc(teamName(m.home_team))}</div>
         <input class="sc-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${hv}" onchange="saveScore('${m.id}','h',this.value)">
         <div class="vs-dot">vs</div>
         <input class="sc-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${av}" onchange="saveScore('${m.id}','a',this.value)">
-        <div class="tn r">${teamName(m.away_team)} ${teamBadge(m.away_team)}</div>
+        <div class="tn r">${esc(teamName(m.away_team))} ${teamBadge(m.away_team)}</div>
       </div>
       <div class="scorers-section">
         <div class="scorers-hd">⚽ Goal scorers</div>
@@ -807,16 +842,16 @@ function penSectionHTML(m){
   const pa=(m.pens_away!=null)?m.pens_away:'';
   const w=knockoutWinner(m);
   const foot=w
-    ? `<div class="pen-winner">✓ ${teamName(w)} win on penalties</div>`
+    ? `<div class="pen-winner">✓ ${esc(teamName(w))} win on penalties</div>`
     : `<div class="pen-hint">Enter the shootout score to decide the winner.</div>`;
   return `<div class="pens-section">
         <div class="scorers-hd">🥅 Penalty shootout <span class="pen-note">(not counted in top scorers)</span></div>
         <div class="pens-score-row">
-          <span class="pens-team">${teamName(m.home_team)}</span>
+          <span class="pens-team">${esc(teamName(m.home_team))}</span>
           <input class="sc-inp pens-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${ph}" onchange="savePenScore('${m.id}','h',this.value)">
           <span class="vs-dot">–</span>
           <input class="sc-inp pens-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${pa}" onchange="savePenScore('${m.id}','a',this.value)">
-          <span class="pens-team r">${teamName(m.away_team)}</span>
+          <span class="pens-team r">${esc(teamName(m.away_team))}</span>
         </div>
         <div id="pens-${m.id}"></div>
         <button class="add-scorer-btn" onclick="addPenScorer('${m.id}')">+ add penalty scorer</button>
@@ -831,10 +866,10 @@ function renderPenScorers(matchId){
   const list=Array.isArray(m.pen_scorers)?m.pen_scorers:[];
   cont.innerHTML=list.map((g,idx)=>`<div class="scorer-entry">
     <select class="team-sel" onchange="setPenField('${matchId}',${idx},'team',this.value)">
-      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${teamName(m.home_team)}</option>
-      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${teamName(m.away_team)}</option>
+      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${esc(teamName(m.home_team))}</option>
+      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${esc(teamName(m.away_team))}</option>
     </select>
-    <input class="name-inp" type="text" placeholder="penalty scorer" value="${(g.scorer||'').replace(/"/g,'&quot;')}" onchange="setPenField('${matchId}',${idx},'scorer',this.value)">
+    <input class="name-inp" type="text" placeholder="penalty scorer" value="${esc(g.scorer)}" onchange="setPenField('${matchId}',${idx},'scorer',this.value)">
     <button class="rm-btn" onclick="removePenScorer('${matchId}',${idx})">×</button></div>`).join('');
 }
 
@@ -853,10 +888,10 @@ function renderMatchGoals(matchId){
   const list=tGoals.filter(g=>g.match_id===matchId);
   cont.innerHTML=list.map(g=>`<div class="scorer-entry">
     <select class="team-sel" onchange="setGoalField('${g.id}','team',this.value)">
-      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${teamName(m.home_team)}</option>
-      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${teamName(m.away_team)}</option>
+      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${esc(teamName(m.home_team))}</option>
+      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${esc(teamName(m.away_team))}</option>
     </select>
-    <input class="name-inp" type="text" placeholder="scorer name" value="${(g.scorer||'').replace(/"/g,'&quot;')}" onchange="setGoalField('${g.id}','scorer',this.value)">
+    <input class="name-inp" type="text" placeholder="scorer name" value="${esc(g.scorer)}" onchange="setGoalField('${g.id}','scorer',this.value)">
     <button class="rm-btn" onclick="removeGoal('${g.id}')">×</button></div>`).join('');
 }
 
@@ -900,7 +935,7 @@ function renderTable(){
   const rows=computeStandings();
   const dash='<span class="dash">–</span>';
   const tbody=rows.map((r,i)=>`<tr class="${i===0&&r.p>0?'gold':''}">
-    <td title="${teamName(r.id)}">${i===0&&r.p>0?'🥇 ':''}${teamBadge(r.id)} ${teamName(r.id)}</td>
+    <td title="${esc(teamName(r.id))}">${i===0&&r.p>0?'🥇 ':''}${teamBadge(r.id)} ${esc(teamName(r.id))}</td>
     <td>${r.p||dash}</td><td>${r.p?r.w:dash}</td><td>${r.p?r.d:dash}</td><td>${r.p?r.l:dash}</td>
     <td>${r.p?r.gf:dash}</td><td>${r.p?r.ga:dash}</td>
     <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.p?(r.gd>0?'+':'')+r.gd:dash}</td>
@@ -919,12 +954,12 @@ function renderTable(){
       if(fin&&isPlayed(fin)){
         const w=knockoutWinner(fin);
         const onPens=fin.home_goals===fin.away_goals;
-        html+=w?`<div class="card-hd" style="margin-top:11px">🏆 Champion: ${teamName(w)}${onPens?' <span class="pen-tag">(on pens)</span>':''}</div>`
+        html+=w?`<div class="card-hd" style="margin-top:11px">🏆 Champion: ${esc(teamName(w))}${onPens?' <span class="pen-tag">(on pens)</span>':''}</div>`
               :'<div class="muted" style="margin-top:8px">Final ended level — enter the penalty shootout above to decide the champion.</div>';
       }
     }else{
-      if(rows.length>=4)html+=`<div class="list-row"><div class="player-info"><div class="player-name">3rd place play-off</div><div class="player-meta">${teamName(rows[2].id)} vs ${teamName(rows[3].id)}</div></div></div>`;
-      html+=`<div class="list-row"><div class="player-info"><div class="player-name">Final</div><div class="player-meta">${teamName(rows[0].id)} vs ${teamName(rows[1].id)}</div></div></div>`;
+      if(rows.length>=4)html+=`<div class="list-row"><div class="player-info"><div class="player-name">3rd place play-off</div><div class="player-meta">${esc(teamName(rows[2].id))} vs ${esc(teamName(rows[3].id))}</div></div></div>`;
+      html+=`<div class="list-row"><div class="player-info"><div class="player-name">Final</div><div class="player-meta">${esc(teamName(rows[0].id))} vs ${esc(teamName(rows[1].id))}</div></div></div>`;
       html+='<div class="muted">Seeded from the table above. Finish all league matches to unlock score and scorer entry here.</div>';
     }
     html+='</div>';
@@ -941,7 +976,7 @@ function renderScorers(){
   const all=computeScorers();
   const el=document.getElementById('t-scorers');
   el.innerHTML=all.length?all.map((s,i)=>`<div class="top-row"><div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>${teamBadge(s.team)}
-    <div class="player-info"><div class="player-name cap">${s.name}</div><div class="player-meta">${teamName(s.team)}</div></div>
+    <div class="player-info"><div class="player-name cap">${esc(s.name)}</div><div class="player-meta">${esc(teamName(s.team))}</div></div>
     <div class="top-goals">${s.goals}</div></div>`).join(''):'<div class="empty">No goals logged yet</div>';
 }
 
@@ -953,7 +988,7 @@ function mdStatusOf(m){
   if(map[m.id])return map[m.id];
   return isPlayed(m)?'ft':'up';
 }
-function mdSetStatus(v){
+function mdSetStatus(v){if(!requireEditor())return;
   if(!mdMatchId)return;
   if(!_settings.match_status)_settings.match_status={};
   _settings.match_status[mdMatchId]=v;
@@ -1230,11 +1265,11 @@ function cmModel(){
   return _settings.custom_match;
 }
 function cmRenderPreview(){const el=document.getElementById('cm-preview');if(el)el.innerHTML=mdPreviewHTML(mdNormCustom());renderLiveStrip();}
-function cmSet(f,v){cmModel()[f]=v;saveSettings();cmRenderPreview();}
-function cmSetEvent(i,f,v){const e=cmModel().events[i];if(!e)return;e[f]=v;saveSettings();cmRenderPreview();}
-function cmAddEvent(){cmModel().events.push({side:'home',type:'goal',text:''});saveSettings();cmRenderEvents();cmRenderPreview();}
-function cmAddComment(){cmModel().events.push({side:'none',type:'note',text:''});saveSettings();cmRenderEvents();cmRenderPreview();}
-function cmDelEvent(i){cmModel().events.splice(i,1);saveSettings();cmRenderEvents();cmRenderPreview();}
+function cmSet(f,v){if(!requireEditor())return;cmModel()[f]=v;saveSettings();cmRenderPreview();}
+function cmSetEvent(i,f,v){if(!requireEditor())return;const e=cmModel().events[i];if(!e)return;e[f]=v;saveSettings();cmRenderPreview();}
+function cmAddEvent(){if(!requireEditor())return;cmModel().events.push({side:'home',type:'goal',text:''});saveSettings();cmRenderEvents();cmRenderPreview();}
+function cmAddComment(){if(!requireEditor())return;cmModel().events.push({side:'none',type:'note',text:''});saveSettings();cmRenderEvents();cmRenderPreview();}
+function cmDelEvent(i){if(!requireEditor())return;cmModel().events.splice(i,1);saveSettings();cmRenderEvents();cmRenderPreview();}
 function cmTypeOpts(sel){return [['goal','⚽ Goal'],['yellow','🟨 Yellow'],['red','🟥 Red'],['sub','🔁 Sub'],['note','💬 Comment']].map(o=>`<option value="${o[0]}" ${o[0]===sel?'selected':''}>${o[1]}</option>`).join('');}
 function cmSideOpts(sel){return [['home','Home'],['away','Away'],['none','—']].map(o=>`<option value="${o[0]}" ${o[0]===sel?'selected':''}>${o[1]}</option>`).join('');}
 function cmRenderEvents(){
@@ -1255,7 +1290,7 @@ function renderCustomMatch(){
   const st=document.getElementById('cm-status');if(st)st.value=c.status||'up';
   cmRenderEvents();cmRenderPreview();
 }
-function cmReset(){
+function cmReset(){if(!requireEditor())return;
   if(!confirm('Clear the Live editor and start a blank match?\n\nTip: tap “Save to Matches” first if you want to keep the current one.'))return;
   _settings.custom_match={comp:'',stage:'',home:'',away:'',hs:0,as:0,status:'up',events:[]};
   saveSettings();
@@ -1371,12 +1406,12 @@ async function saveResult(norm){
   await loadResults();
   alert('Saved to Matches — see it in the Matches tab and on the home page.');
 }
-function saveCustomToHistory(){
+function saveCustomToHistory(){if(!requireEditor())return;
   const c=cmModel();
   if(!(c.home||'').trim()||!(c.away||'').trim()){alert('Enter both team names in the Live editor first.');return;}
   saveResult(mdNormCustom());
 }
-async function createMatch(){
+async function createMatch(){if(!requireEditor())return;
   const g=id=>document.getElementById(id);
   const home=(g('nm-home').value||'').trim(),away=(g('nm-away').value||'').trim();
   if(!home&&!away){alert('Enter team names first.');return;}
@@ -1389,7 +1424,7 @@ async function createMatch(){
   await saveResult(norm);
   ['nm-comp','nm-home','nm-away','nm-hs','nm-as'].forEach(id=>{const e=g(id);if(e)e.value='';});
 }
-async function deleteResult(id){
+async function deleteResult(id){if(!requireEditor())return;
   if(!confirm('Remove this match?'))return;
   await supa.from('results').delete().eq('id',id);
   loadResults();
@@ -1450,7 +1485,7 @@ let heroIndex=0,heroTimer=null;
 const HERO_MAX=20;
 function heroSnapIds(){return Array.isArray(_settings.hero_snaps)?_settings.hero_snaps:[];}
 function isHeroSnap(id){return heroSnapIds().includes(id);}
-function toggleHeroSnap(id){
+function toggleHeroSnap(id){if(!requireEditor())return;
   let arr=heroSnapIds().slice();
   if(arr.includes(id)){arr=arr.filter(x=>x!==id);}
   else{
@@ -1528,7 +1563,7 @@ function syncPreviewVideos(){
     if(sl.classList.contains('on'))v.play().catch(()=>{});else v.pause();
   });
 }
-async function uploadSnap(){
+async function uploadSnap(){if(!requireEditor())return;
   if(!supa){alert('Not connected to the database.');return;}
   const fi=document.getElementById('snap-file');
   const file=fi&&fi.files&&fi.files[0];
@@ -1552,7 +1587,7 @@ async function uploadSnap(){
   fi.value='';document.getElementById('snap-caption').value='';
   loadSnaps();
 }
-async function addSnapUrl(){
+async function addSnapUrl(){if(!requireEditor())return;
   if(!supa){alert('Not connected to the database.');return;}
   const inp=document.getElementById('snap-url');
   let url=(inp.value||'').trim();
@@ -1565,7 +1600,7 @@ async function addSnapUrl(){
   inp.value='';document.getElementById('snap-caption').value='';
   loadSnaps();
 }
-async function deleteSnap(id,path){
+async function deleteSnap(id,path){if(!requireEditor())return;
   if(!confirm('Remove this snap?'))return;
   if(path)await supa.storage.from(SNAP_BUCKET).remove([path]);
   await supa.from('snaps').delete().eq('id',id);
@@ -1592,7 +1627,7 @@ function renderSocials(){
     `<a class="social-btn ${x.key}" href="${escAttr(socialUrl(s[x.key]))}" target="_blank" rel="noopener noreferrer" aria-label="${x.label}" title="${x.label}">${x.svg}</a>`
   ).join('');
 }
-function setSocial(key,val){
+function setSocial(key,val){if(!requireEditor())return;
   if(!_settings.socials)_settings.socials={};
   _settings.socials[key]=val;
   saveSettings();renderSocials();
@@ -1608,14 +1643,15 @@ function toggleSocialEdit(){
 }
 
 // ---- Rolling news / important info strip (landing page) ----
-const DEFAULT_NEWS=['Mini tournament coming — July 18 ⚽','Welcome to the new Nepcali FC — explore the squad, live scores & more'];
-function newsItems(){const n=_settings.news;return Array.isArray(n)?n:DEFAULT_NEWS;}
+const DEFAULT_NEWS=['Welcome to Nepcali FC — explore the squad, live scores & more'];
+let _settingsLoaded=false;
+function newsItems(){if(!_settingsLoaded)return[];const n=_settings.news;return Array.isArray(n)?n:DEFAULT_NEWS;}
 function refreshNewsTrack(){
   const track=document.getElementById('news-track');const dots=document.getElementById('news-dots');const sec=document.getElementById('mu-news');
   if(!track||!sec)return;
   if(dots){dots.innerHTML='';dots.style.display='none';}
   const items=newsItems().filter(t=>(t||'').trim());
-  if(!items.length){track.innerHTML='';sec.style.display=canEditMoney()?'block':'none';return;}
+  if(!items.length){track.innerHTML='';sec.style.display=canEdit()?'block':'none';return;}
   sec.style.display='block';
   const sep='<span class="nsep">◆</span>';
   const seq=items.map(t=>`<span class="news-tick">${escAttr(t)}</span>`).join(sep);
@@ -1631,9 +1667,9 @@ function renderNewsEdit(){
 }
 function renderNews(){refreshNewsTrack();renderNewsEdit();}
 function ensureNewsArr(){if(!Array.isArray(_settings.news))_settings.news=newsItems().slice();return _settings.news;}
-function setNewsItem(i,v){const a=ensureNewsArr();a[i]=v;saveSettings();refreshNewsTrack();}   // editor keeps focus (track is separate DOM)
-function addNewsItem(){const a=ensureNewsArr();a.push('');saveSettings();renderNews();}
-function delNewsItem(i){const a=ensureNewsArr();a.splice(i,1);saveSettings();renderNews();}
+function setNewsItem(i,v){if(!requireEditor())return;const a=ensureNewsArr();a[i]=v;saveSettings();refreshNewsTrack();}   // editor keeps focus (track is separate DOM)
+function addNewsItem(){if(!requireEditor())return;const a=ensureNewsArr();a.push('');saveSettings();renderNews();}
+function delNewsItem(i){if(!requireEditor())return;const a=ensureNewsArr();a.splice(i,1);saveSettings();renderNews();}
 function toggleNewsEdit(){const b=document.getElementById('news-edit-box');if(!b)return;b.style.display=(b.style.display==='none'||!b.style.display)?'block':'none';}
 
 // ---- RSVP polls (attendance + guest tracking, shareable to Viber) ----
@@ -1649,7 +1685,7 @@ async function loadPolls(){
   pollResponses=r.error?[]:(r.data||[]);
   renderRSVP();
 }
-async function createPoll(){
+async function createPoll(){if(!requireEditor())return;
   if(!supa)return;
   const q=document.getElementById('poll-q').value.trim();
   if(!q){alert('Enter a question');return;}
@@ -1659,7 +1695,7 @@ async function createPoll(){
   document.getElementById('poll-q').value='';document.getElementById('poll-when').value='';
   loadPolls();
 }
-async function deletePoll(id){
+async function deletePoll(id){if(!requireEditor())return;
   if(!confirm('Delete this poll and all its responses?'))return;
   await supa.from('polls').delete().eq('id',id);
   loadPolls();
@@ -1680,6 +1716,7 @@ async function rsvpVote(pollId,status){
   loadPolls();
 }
 async function deleteResponse(id){
+  if(!requireEditor())return;
   await supa.from('poll_responses').delete().eq('id',id);
   loadPolls();
 }
@@ -1708,7 +1745,7 @@ function renderRSVP(){
       return `<div class="list-row">
         <div class="player-info"><div class="player-name">${escAttr(r.name)}${gb}</div></div>
         <span class="pill" style="background:${st.c};color:#0a1428;font-weight:700">${st.l}</span>
-        <button class="del" onclick="deleteResponse('${r.id}')" title="Remove">🗑</button></div>`;
+        ${canEdit()?`<button class="del" onclick="deleteResponse('${r.id}')" title="Remove">🗑</button>`:''}</div>`;
     }).join('')||'<div class="empty">No responses yet — be the first.</div>';
     const yes=t.members,no=t.cant,maxv=Math.max(1,yes+no);
     const g=_rsvpGuests[p.id]||0;
@@ -1749,7 +1786,7 @@ function copyPollLink(pollId){
 }
 
 // ---- Tournament history (saved records of completed tournaments) ----
-async function finishTournament(){
+async function finishTournament(){if(!requireEditor())return;
   const playedCount=tMatches.filter(isPlayed).length;
   if(!playedCount){alert('No matches have been played yet — nothing to save.');return;}
   const rows=computeStandings();
@@ -1826,17 +1863,17 @@ function renderHistory(){
   el.innerHTML=tHistory.map(h=>{
     const d=new Date(h.completed_at).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
     const standings=(h.standings||[]).map((r,i)=>`<tr class="${i===0?'gold':''}">
-      <td title="${r.team}">${i===0?'🥇 ':''}${r.team}</td>
+      <td title="${esc(r.team)}">${i===0?'🥇 ':''}${esc(r.team)}</td>
       <td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
       <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.gd>0?'+':''}${r.gd}</td>
       <td style="font-weight:700">${r.pts}</td></tr>`).join('');
     const scorers=(h.top_scorers||[]).slice(0,3).map((s,i)=>`<div class="top-row">
       <div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>
-      <div class="player-info"><div class="player-name cap">${s.name}</div><div class="player-meta">${s.team}</div></div>
+      <div class="player-info"><div class="player-name cap">${esc(s.name)}</div><div class="player-meta">${esc(s.team)}</div></div>
       <div class="top-goals">${s.goals}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
     const fm=h.final_match;
-    const fmScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">⚽ ${n}</div>`).join(''):'<div class="fm-scorer fm-none">No scorers</div>';
-    const penScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">🥅 ${n}</div>`).join(''):'';
+    const fmScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">⚽ ${esc(n)}</div>`).join(''):'<div class="fm-scorer fm-none">No scorers</div>';
+    const penScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">🥅 ${esc(n)}</div>`).join(''):'';
     const penBlock=(fm&&fm.pens)?`<div class="fm-pens">
           <div class="fm-pens-hd">Penalties ${fm.pens.hs} – ${fm.pens.as}</div>
           <div class="fm-row">
@@ -1848,12 +1885,12 @@ function renderHistory(){
       <div class="fm-card">
         <div class="fm-row">
           <div class="fm-team">
-            <div class="fm-name cap">${fm.home}</div>
+            <div class="fm-name cap">${esc(fm.home)}</div>
             <div class="fm-scorers">${fmScorers(fm.home_scorers)}</div>
           </div>
           <div class="fm-score">${fm.hs} <span>–</span> ${fm.as}</div>
           <div class="fm-team fm-team-right">
-            <div class="fm-name cap">${fm.away}</div>
+            <div class="fm-name cap">${esc(fm.away)}</div>
             <div class="fm-scorers">${fmScorers(fm.away_scorers)}</div>
           </div>
         </div>
@@ -1862,8 +1899,8 @@ function renderHistory(){
     return `<details class="card hist-item">
       <summary class="hist-summary">
         <div class="hist-title">
-          <span class="hist-champ">🏆 ${h.champion?('Champion: '+h.champion):'No champion recorded'}</span>
-          <span class="hist-date">${h.name||'NEP Cali'} • ${d}</span>
+          <span class="hist-champ">🏆 ${h.champion?('Champion: '+esc(h.champion)):'No champion recorded'}</span>
+          <span class="hist-date">${esc(h.name||'NEP Cali')} • ${d}</span>
         </div>
         <button class="del" onclick="event.stopPropagation();event.preventDefault();deleteHistory('${h.id}')" title="Delete record">🗑</button>
       </summary>
@@ -1877,7 +1914,7 @@ function renderHistory(){
   }).join('');
 }
 
-async function deleteHistory(id){
+async function deleteHistory(id){if(!requireEditor())return;
   if(!confirm('Delete this saved tournament record? This cannot be undone.'))return;
   const {error}=await supa.from('tournament_history').delete().eq('id',id);
   if(error){alert('Could not delete: '+error.message);return;}
@@ -2034,8 +2071,7 @@ function subshow(id,btn){
 
 if(initSupabase()){
   applyAuthUI();
-  loadAll();
-  checkSession();
+  checkSession().catch(e=>console.error(e)).then(loadAll);
   trackVisit();
 }
 

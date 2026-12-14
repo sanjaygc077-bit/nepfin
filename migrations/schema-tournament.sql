@@ -38,13 +38,10 @@ create table if not exists goals (
 );
 
 -- ============================================================
--- Row Level Security — same approach as the other tables:
--- any logged-in user can read & write.
+-- Row Level Security on; rules are in schema-lockdown.sql.
 -- ============================================================
 alter table tournaments enable row level security;
 alter table matches     enable row level security;
 alter table goals       enable row level security;
 
-create policy "logged in all tournaments" on tournaments for all to authenticated using (true) with check (true);
-create policy "logged in all matches"     on matches     for all to authenticated using (true) with check (true);
-create policy "logged in all goals"       on goals       for all to authenticated using (true) with check (true);
+-- Access rules (who can read / edit) live in schema-lockdown.sql — run that last.

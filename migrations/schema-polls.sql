@@ -8,8 +8,8 @@
 --   * poll_responses : one row per person's RSVP, incl. a guest count
 --                      so "+1 / +2" people who aren't in the group are
 --                      counted in one place.
---   * Fully public (anyone can create polls and RSVP) — same open model
---     as the Cup/tournament tables.
+--   * Anyone can read polls and add an RSVP; only club admins/coaches can
+--     create, edit or delete (see schema-lockdown.sql).
 -- ============================================================
 
 create table if not exists polls (
@@ -34,10 +34,4 @@ create index if not exists poll_responses_poll_idx on poll_responses(poll_id);
 alter table polls          enable row level security;
 alter table poll_responses enable row level security;
 
-drop policy if exists "public all polls" on polls;
-create policy "public all polls" on polls
-  for all to anon, authenticated using (true) with check (true);
-
-drop policy if exists "public all poll_responses" on poll_responses;
-create policy "public all poll_responses" on poll_responses
-  for all to anon, authenticated using (true) with check (true);
+-- Access rules (who can read / edit) live in schema-lockdown.sql — run that last.
