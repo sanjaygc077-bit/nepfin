@@ -25,23 +25,12 @@ create table if not exists payments (
 
 -- ============================================================
 -- Row Level Security (RLS)
--- This controls WHO can read/write. For a practice app we let
--- any logged-in user read & write. In a real product you'd
--- scope this per-user or per-team.
+-- RLS is switched on here; the actual rules are in schema-lockdown.sql.
 -- ============================================================
 alter table players  enable row level security;
 alter table payments enable row level security;
 
--- Allow logged-in users full access
-create policy "logged in can do everything on players"
-  on players for all
-  to authenticated
-  using (true) with check (true);
-
-create policy "logged in can do everything on payments"
-  on payments for all
-  to authenticated
-  using (true) with check (true);
-
 -- Optional: a unique jersey number per team (uncomment to enforce)
 -- create unique index uniq_jersey_per_team on players (team, jersey_no);
+
+-- Access rules (who can read / edit) live in schema-lockdown.sql — run that last.

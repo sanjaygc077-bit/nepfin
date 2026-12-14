@@ -35,28 +35,36 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 | 9 | `schema-player-photos.sql` | `players.photo_url / photo_path / ratings` (reuses the `snaps` bucket) |
 | 10 | `schema-expense-date.sql` | `payments.txn_date` |
 
-### 2. Row Level Security policies (`POLICIES`) — current model
+### 2. Access rules (`POLICIES`) — run LAST
 | File | Effect |
 |------|--------|
-| `schema-public-read.sql` | Public read for `players` / `payments` |
-| `schema-roster-public-write.sql` | Anyone can add/edit roster players |
-| `schema-money-editors.sql` | `payments` writes restricted to allow-listed emails |
-| `schema-access.sql` | Tournament tables open; money/roster rules |
+| `schema-lockdown.sql` | Anyone can **view**. Only people in the `club_admins` table can **change** anything (`coach` = everything except Money, `admin` = everything). Payment rows are admin-only; the public dashboard gets totals from `money_summary()`. Anyone can still add an RSVP answer, but can't change or delete one. Also locks photo uploads in the `snaps` bucket to admins/coaches. |
+
+The table files above only switch Row Level Security **on**; they no longer add
+any "anyone can edit" rules, so re-running one of them can't reopen the site.
 
 ### 3. Seeds (optional)
 `seed-roster.sql`, `seed-money.sql`
 
-## Optional: tighten security
+## Adding or removing a coach / admin
 
-`schema-rls-tighten.sql` is **NOT** applied by `apply.sh`. It switches the
-public content tables (roster, RSVP, snaps, results, tournament, dashboard,
-history) to **public read + login required to write**, while leaving Money
-locked to admins as before.
+Run in **Supabase → SQL Editor** (use the email they sign in with, in lowercase):
 
-⚠️ Running it **disables the "anyone can edit without logging in"** behaviour
-for the roster, RSVP and Snaps. Only apply it if you want editing to require an
-account. To apply:
+```sql
+-- add a coach (can edit everything except Money)
+insert into club_admins (email, role) values ('coach@example.com', 'coach')
+on conflict (email) do update set role = excluded.role;
 
-```bash
-psql "$SUPABASE_DB_URL" -f schema-rls-tighten.sql
+-- make someone an admin (also sees and edits Money)
+insert into club_admins (email, role) values ('treasurer@example.com', 'admin')
+on conflict (email) do update set role = excluded.role;
+
+-- remove someone
+delete from club_admins where email = 'coach@example.com';
+
+-- see the list
+select * from club_admins;
 ```
+
+They need to create an account on the site (Sign in → "New here? Create an
+account") and confirm their email. Then they sign in and the edit buttons appear.

@@ -24,7 +24,4 @@ create index if not exists results_created_idx on results(created_at desc);
 
 alter table results enable row level security;
 
-drop policy if exists "public all results" on results;
-create policy "public all results"
-  on results for all
-  to anon, authenticated using (true) with check (true);
+-- Access rules (who can read / edit) live in schema-lockdown.sql — run that last.

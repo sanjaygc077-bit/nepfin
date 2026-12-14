@@ -28,18 +28,15 @@ Other bits:
 
 ```
 nepfin/
-├── index.html              # The entire app (UI + logic)
+├── index.html              # Page layout
+├── js/app.js               # App logic
+├── css/styles.css          # Styles
 ├── config.js               # Supabase URL + anon key
 ├── club-banner.png         # Landing page banner
-├── schema.sql              # Players + payments tables, base RLS
-├── schema-tournament.sql   # Tournaments, matches, goals tables
-├── schema-history.sql      # Saved records of completed tournaments
-├── schema-dashboard.sql    # Club settings (dashboard, events, starting XI)
-├── schema-usage.sql        # Unique-visitor counter (functions + table)
-├── schema-access.sql       # Access split: public cup data, login-only money
-├── schema-public-read.sql  # Public read for roster + payment totals
-├── seed-roster.sql         # Seeds the 22 roster players
-└── seed-money.sql          # Sample money/payment data
+└── migrations/             # All database SQL — see migrations/README.md
+    ├── schema*.sql         # Tables
+    ├── schema-lockdown.sql # Who can view / edit (run last)
+    └── seed-*.sql          # Optional sample data
 ```
 
 ## Setup
@@ -47,21 +44,10 @@ nepfin/
 ### 1. Create a Supabase project
 Sign in at [supabase.com](https://supabase.com) and create a new project.
 
-### 2. Run the SQL schema files
-In the Supabase dashboard, open **SQL Editor > New query** and run these files **in order**:
-
-1. `schema.sql`
-2. `schema-tournament.sql`
-3. `schema-access.sql`
-4. `schema-public-read.sql`
-5. `schema-dashboard.sql`
-6. `schema-usage.sql`
-7. `schema-history.sql`
-
-Then optionally seed data:
-
-8. `seed-roster.sql` (22 players)
-9. `seed-money.sql` (sample payments)
+### 2. Run the SQL files
+Follow [`migrations/README.md`](migrations/README.md): run the table files in the
+order listed, then `schema-lockdown.sql` **last**. That one makes the site
+read-only for visitors and lets only the people in the `club_admins` table edit.
 
 ### 3. Configure credentials
 In **Project Settings > API**, copy your **Project URL** and **anon public** key into `config.js`:

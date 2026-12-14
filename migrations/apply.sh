@@ -40,12 +40,10 @@ CORE=(
   schema-expense-date.sql    # payments.txn_date
 )
 
-# Row Level Security policies — the CURRENT open-ish model.
+# Access rules — must run AFTER the tables above. Anyone can view;
+# only club admins/coaches (club_admins table) can change anything.
 POLICIES=(
-  schema-public-read.sql        # public read for players/payments
-  schema-roster-public-write.sql# anyone can edit the roster
-  schema-money-editors.sql      # Money writes locked to allow-listed emails
-  schema-access.sql             # tournament open; money/roster rules
+  schema-lockdown.sql
 )
 
 SEEDS=(
@@ -63,4 +61,3 @@ if [[ "${1:-}" == "--seed" ]]; then
 fi
 
 echo "✔ Migrations applied."
-echo "NOTE: schema-rls-tighten.sql is OPT-IN and NOT run here (it disables public editing). See README.md."
