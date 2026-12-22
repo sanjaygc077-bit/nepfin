@@ -9,4 +9,6 @@ psql -d t -f supabase-stub.sql          # fake auth/storage schemas and roles
 psql -d t -f sample-data.sql            # same row counts as the live club
 psql -d t -f ../schema-multiclub.sql
 psql -d t -f multiclub-access-test.sql  # prints PASS / FAIL per rule (85 checks)
+psql -d t -f ../schema-open-scores.sql
+psql -d t -f open-scores-test.sql
 ```
