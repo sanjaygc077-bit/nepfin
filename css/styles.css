@@ -644,7 +644,11 @@ body.can-edit .cup-nav{grid-template-columns:repeat(6,1fr)}
 .squad-guest{display:flex;gap:8px;margin-bottom:16px}
 .squad-guest input{flex:1;margin:0}
 .squad-cancel{background:var(--bg2);color:var(--ink)}
-.rz-open{margin-bottom:14px}
+.squad-tools{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.squad-tools .btn{flex:1 1 220px;margin:0}
+.squad-acts{display:flex;gap:8px}
+.squad-acts .add-scorer-btn{flex:1;min-width:0}
+.rz-over{border:1px solid var(--line2);border-radius:100px;background:var(--field);color:var(--ink);padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 .rz-box{width:100%;max-width:640px;margin:0}
 .rz-label{display:flex;justify-content:space-between;gap:10px;margin:6px 0 10px;font-family:var(--head);font-size:15px;font-weight:600;color:var(--ink)}
 .rz-label span{font-family:inherit;font-weight:500;color:var(--muted)}
