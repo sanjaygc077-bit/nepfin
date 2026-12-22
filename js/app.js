@@ -292,7 +292,7 @@ async function generateTournament(){if(!requireEditor())return;
   await buildFixtures(setupNum);
   tGoals=[];
   renderTournament();
-  subshow('t-scores',document.querySelectorAll('.subnav-btn')[0]);
+  subshow('t-scores',document.querySelector('.subnav-btn[onclick*="t-scores"]'));
 }
 
 async function saveScore(matchId,side,val){if(!canScore()&&!requireEditor())return;
