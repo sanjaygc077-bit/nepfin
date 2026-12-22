@@ -644,8 +644,10 @@ body.can-edit .cup-nav{grid-template-columns:repeat(6,1fr)}
 .squad-guest{display:flex;gap:8px;margin-bottom:16px}
 .squad-guest input{flex:1;margin:0}
 .squad-cancel{background:var(--bg2);color:var(--ink)}
-.hist-squad{font-size:13px;line-height:1.5;color:var(--muted);padding:6px 0;border-top:1px solid var(--line)}
-.hist-squad b{color:var(--ink)}
+.hist-team::after{content:'▸';display:inline-block;margin-left:5px;color:var(--muted2);transition:transform .18s ease}
+.hist-team[aria-expanded="true"]::after{transform:rotate(90deg)}
+.hist-squad>td{padding:4px 14px 8px;text-align:left;background:var(--panel2)}
+.hist-squad .squad-row:first-child{border-top:none}
 
 /* ---------- Cup history accordion ---------- */
 .hist-item{padding:0;overflow:hidden}

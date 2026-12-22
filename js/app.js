@@ -853,6 +853,17 @@ function captainIndex(id,list){
   }
   return -1;
 }
+function captainFirst(list,cap){return list.map((x,i)=>i).sort((a,b)=>(b===cap)-(a===cap));}
+// Copy of a squad for the tournament history record.
+function squadSnapshot(id){
+  const list=squadOf(id),cap=captainIndex(id,list);
+  return captainFirst(list,cap).map(i=>{
+    const out={name:squadPlayer(list[i]).name};
+    if(i===cap)out.captain=true;
+    if(!list[i].id)out.guest=true;
+    return out;
+  });
+}
 function carrySquads(names,count){
   const out={};
   const label=(map,id)=>(map[id]||('Team '+id)).trim().toLowerCase();
@@ -870,10 +881,9 @@ function squadListHTML(id){
   const list=squadOf(id);
   if(!list.length)return '<div class="squad-none">No players added yet</div>';
   const cap=captainIndex(id,list);
-  const order=list.map((x,i)=>i).sort((a,b)=>(b===cap)-(a===cap));
-  return order.map(i=>{
+  return captainFirst(list,cap).map(i=>{
     const p=squadPlayer(list[i]);
-    const meta=[p.jersey_no!=null?'#'+p.jersey_no:'',p.position].filter(Boolean).join(' · ');
+    const meta=[list[i].id?'':'Guest',p.jersey_no!=null?'#'+p.jersey_no:'',p.position].filter(Boolean).join(' · ');
     const pic=p.photo_url?`<img class="squad-pic" src="${esc(p.photo_url)}" alt="" loading="lazy">`
       :`<span class="squad-pic">${esc(initials(p.name))}</span>`;
     return `<div class="squad-row">${pic}<span class="squad-name">${esc(p.name)}</span>
@@ -922,8 +932,8 @@ function renderSquadModal(){
     ${editing?`<div class="muted squad-help">Tap a player to add or remove them. A player can only be in one squad, so picking someone from another squad moves them here.</div>
       <input type="search" id="squad-find" placeholder="Find a player" oninput="renderSquadPicks()">
       <div class="squad-picks" id="squad-picks"></div>
-      <label for="squad-guest">Not on the roster?</label>
-      <div class="squad-guest"><input type="text" id="squad-guest" maxlength="60" placeholder="Type their name" onkeydown="if(event.key==='Enter')addSquadGuest()">
+      <label for="squad-guest">Player from outside the club</label>
+      <div class="squad-guest"><input type="text" id="squad-guest" maxlength="60" placeholder="Type their name, then Add" onkeydown="if(event.key==='Enter')addSquadGuest()">
         <button class="btn sm" onclick="addSquadGuest()">Add</button></div>
       <div class="row2"><button class="btn squad-cancel" onclick="closeSquad()">Cancel</button><button class="btn" id="squad-save" onclick="saveSquad()">Save squad</button></div>`
     :`${squadListHTML(id)}<button class="add-scorer-btn edit-only" onclick="editSquad('${esc(id)}')">${squadOf(id).length?'✎ Edit squad':'+ Add players'}</button>`}
@@ -2065,7 +2075,7 @@ async function finishTournament(){if(!requireEditor())return;
     num_teams:tour.num_teams,
     champion:champ,
     runner_up:runner,
-    standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts,squad:squadOf(r.id).map(x=>squadPlayer(x).name)})),
+    standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts,squad:squadSnapshot(r.id)})),
     top_scorers:scorers.map(s=>({name:s.name,team:teamName(s.team),goals:s.goals})),
     final_match,
     team_names:tour.team_names||{}
@@ -2085,6 +2095,19 @@ async function loadHistory(){
   renderHistory();
 }
 
+// The squad as it was in that tournament: saved by value, so later changes to
+// the cup squads or the roster don't rewrite it.
+function histSquadHTML(squad){
+  if(!squad||!squad.length)return '<div class="squad-none">No squad was saved for this team.</div>';
+  return squad.map(p=>`<div class="squad-row"><span class="squad-name">${esc(p.name)}</span>
+    ${p.captain?'<span class="squad-cap">Captain</span>':''}${p.guest?'<span class="player-meta">Guest</span>':''}</div>`).join('');
+}
+function toggleHistSquad(btn){
+  const row=btn.closest('tr').nextElementSibling;
+  row.hidden=!row.hidden;
+  btn.setAttribute('aria-expanded',String(!row.hidden));
+}
+
 function renderHistory(){
   const el=document.getElementById('t-history-list');
   if(!el)return;
@@ -2092,16 +2115,15 @@ function renderHistory(){
   el.innerHTML=tHistory.map(h=>{
     const d=new Date(h.completed_at).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
     const standings=(h.standings||[]).map((r,i)=>`<tr class="${i===0?'gold':''}">
-      <td title="${esc(r.team)}">${i===0?'🥇 ':''}${esc(r.team)}</td>
+      <td title="${esc(r.team)}"><button type="button" class="team-link hist-team" aria-expanded="false" onclick="toggleHistSquad(this)">${i===0?'🥇 ':''}${esc(r.team)}</button></td>
       <td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
       <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.gd>0?'+':''}${r.gd}</td>
-      <td style="font-weight:700">${r.pts}</td></tr>`).join('');
+      <td style="font-weight:700">${r.pts}</td></tr>
+      <tr class="hist-squad" hidden><td colspan="7">${histSquadHTML(r.squad)}</td></tr>`).join('');
     const scorers=(h.top_scorers||[]).slice(0,3).map((s,i)=>`<div class="top-row">
       <div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>
       <div class="player-info"><div class="player-name cap">${esc(s.name)}</div><div class="player-meta">${esc(s.team)}</div></div>
       <div class="top-goals">${s.goals}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
-    const squads=(h.standings||[]).filter(r=>r.squad&&r.squad.length).map(r=>
-      `<div class="hist-squad"><b>${esc(r.team)}</b> ${r.squad.map(esc).join(', ')}</div>`).join('');
     const fm=h.final_match;
     const fmScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">⚽ ${esc(n)}</div>`).join(''):'<div class="fm-scorer fm-none">No scorers</div>';
     const penScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">🥅 ${esc(n)}</div>`).join(''):'';
@@ -2138,9 +2160,9 @@ function renderHistory(){
       <div class="hist-body">
         ${h.runner_up?`<div class="hist-runner">🥈 Runner-up: ${esc(h.runner_up)}</div>`:''}
         <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${standings}</tbody></table></div>
+        <div class="muted" style="margin:0 0 14px">Tap a team's name to see its squad in this tournament.</div>
         <div class="scorers-hd" style="margin-top:11px">⚽ Top scorers</div>${scorers}
         ${finalCard}
-        ${squads?`<div class="scorers-hd" style="margin-top:14px">👥 Squads</div>${squads}`:''}
       </div>
     </details>`;
   }).join('');
