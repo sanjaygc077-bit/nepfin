@@ -620,6 +620,33 @@ tr:last-child td{border-bottom:none}
   .ripple{display:none}
 }
 
+/* ---------- Cup squads ---------- */
+.cup-nav{grid-template-columns:repeat(5,1fr)}
+body.can-edit .cup-nav{grid-template-columns:repeat(6,1fr)}
+@media(max-width:560px){body.can-edit .cup-nav{grid-template-columns:repeat(3,1fr)}}
+.team-link{background:none;border:none;padding:4px 0;margin:0;font:inherit;color:inherit;text-align:inherit;letter-spacing:inherit;cursor:pointer;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-decoration:underline dotted;text-decoration-color:var(--muted2);text-underline-offset:4px}
+.team-link:hover{color:var(--crimson)}
+.squad-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;align-items:start}
+.squad-card{margin:0}
+.squad-hd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.squad-title{flex:1;min-width:0;font-family:var(--head);font-size:18px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.squad-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.squad-pic{width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;background:var(--bg2);color:var(--muted);font-size:11px;font-weight:700}
+.squad-name{flex:1;min-width:0;font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.squad-cap{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--gold);color:#1a1205}
+.squad-none{padding:12px 0;font-size:13px;color:var(--muted)}
+.squad-box{width:100%;max-width:460px;margin:0}
+.squad-help{margin:0 0 12px}
+.squad-picks{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;max-height:42vh;overflow-y:auto;margin-bottom:16px;padding:2px}
+.squad-chip{padding:9px 13px;border:1px solid var(--line2);border-radius:100px;background:var(--field);color:var(--ink);font-size:14px;cursor:pointer}
+.squad-chip.on{background:var(--crimson);border-color:var(--crimson);color:#fff;font-weight:600}
+.squad-chip small{opacity:.75}
+.squad-guest{display:flex;gap:8px;margin-bottom:16px}
+.squad-guest input{flex:1;margin:0}
+.squad-cancel{background:var(--bg2);color:var(--ink)}
+.hist-squad{font-size:13px;line-height:1.5;color:var(--muted);padding:6px 0;border-top:1px solid var(--line)}
+.hist-squad b{color:var(--ink)}
+
 /* ---------- Cup history accordion ---------- */
 .hist-item{padding:0;overflow:hidden}
 .hist-item>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:16px 18px;user-select:none}

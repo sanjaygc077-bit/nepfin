@@ -276,8 +276,15 @@ async function buildFixtures(n){
 async function generateTournament(){if(!requireEditor())return;
   const names={};
   for(let i=0;i<setupNum;i++){const id=IDS[i];if(setupNames[id]&&setupNames[id].trim())names[id]=setupNames[id].trim();}
+  // Squads follow the captain's name, so a new line-up of teams never shows
+  // the previous captain's players under someone else.
+  const squads=carrySquads(names,setupNum);
   await supa.from('tournaments').update({num_teams:setupNum,team_names:names}).eq('id',tour.id);
   tour.num_teams=setupNum;tour.team_names=names;
+  if(JSON.stringify(squads)!==JSON.stringify(tour.squads||{})){
+    const {error}=await supa.from('tournaments').update({squads}).eq('id',tour.id);
+    if(error)console.error(error);else tour.squads=squads;
+  }
   if(tMatches.length)await supa.from('goals').delete().in('match_id',tMatches.map(m=>m.id));
   await buildFixtures(setupNum);
   tGoals=[];
@@ -396,6 +403,7 @@ async function loadPrivate(){
   const players=await loadPlayers();
   const payments=await loadPayments();
   _players=players;_payments=payments;
+  renderSquads();
   renderRoster(players);renderMoney(players,payments);renderDashboard();
   renderLineup();
 }
@@ -810,7 +818,7 @@ function knockoutWinner(m){
   return null;
 }
 
-function renderTournament(){renderSetup();renderMatches();renderTable();renderMatchday();renderResults();updateWelcomeStats();renderLiveStrip();}
+function renderTournament(){renderSetup();renderMatches();renderSquads();renderTable();renderMatchday();renderResults();updateWelcomeStats();renderLiveStrip();}
 
 function renderSetup(){
   const cg=document.getElementById('t-count-grid');
@@ -820,6 +828,166 @@ function renderSetup(){
   document.getElementById('t-team-names').innerHTML=html;
 }
 function setSetupCount(n){setupNum=n;renderSetup();}
+
+// ---- Cup squads (the players under each captain / team) ----
+// Saved on the tournament as {"A":[{id,name}|{name}], ...}; see
+// migrations/schema-squads.sql.
+let _squadTeam=null,_squadDraft=null;   // open popup; draft is set while editing
+
+function squadOf(id){const s=tour&&tour.squads&&tour.squads[id];return Array.isArray(s)?s:[];}
+function sameSquadPlayer(a,b){
+  if(a.id||b.id)return a.id===b.id;
+  return a.name.trim().toLowerCase()===b.name.trim().toLowerCase();
+}
+// Latest roster details for a squad entry; guests and removed players keep
+// the name that was saved with the squad.
+function squadPlayer(x){return (x.id&&_players.find(p=>p.id===x.id))||{name:x.name};}
+// Teams are usually named after their captain ("Manoj"), so mark the one squad
+// player that name points to. No mark when it matches nobody, or several.
+function captainIndex(id,list){
+  const cap=teamName(id).trim().toLowerCase();
+  const names=list.map(x=>squadPlayer(x).name.trim().toLowerCase());
+  for(const hit of [n=>n===cap,n=>n.split(/\s+/)[0]===cap]){
+    const at=names.flatMap((n,i)=>hit(n)?[i]:[]);
+    if(at.length)return at.length===1?at[0]:-1;
+  }
+  return -1;
+}
+function carrySquads(names,count){
+  const out={};
+  const label=(map,id)=>(map[id]||('Team '+id)).trim().toLowerCase();
+  const old=IDS.slice(0,tour.num_teams);
+  IDS.slice(0,count).forEach(id=>{
+    const from=old.find(o=>label(tour.team_names||{},o)===label(names,id));
+    if(from&&squadOf(from).length)out[id]=squadOf(from);
+  });
+  return out;
+}
+
+function teamLink(id){return `<button type="button" class="team-link" onclick="openSquad('${esc(id)}')" title="See the squad">${esc(teamName(id))}</button>`;}
+
+function squadListHTML(id){
+  const list=squadOf(id);
+  if(!list.length)return '<div class="squad-none">No players added yet</div>';
+  const cap=captainIndex(id,list);
+  const order=list.map((x,i)=>i).sort((a,b)=>(b===cap)-(a===cap));
+  return order.map(i=>{
+    const p=squadPlayer(list[i]);
+    const meta=[p.jersey_no!=null?'#'+p.jersey_no:'',p.position].filter(Boolean).join(' · ');
+    const pic=p.photo_url?`<img class="squad-pic" src="${esc(p.photo_url)}" alt="" loading="lazy">`
+      :`<span class="squad-pic">${esc(initials(p.name))}</span>`;
+    return `<div class="squad-row">${pic}<span class="squad-name">${esc(p.name)}</span>
+      ${i===cap?'<span class="squad-cap">Captain</span>':''}${meta?`<span class="player-meta">${esc(meta)}</span>`:''}</div>`;
+  }).join('');
+}
+
+function renderSquads(){
+  const el=document.getElementById('t-squad-list');
+  if(!el||!tour)return;
+  el.innerHTML=IDS.slice(0,tour.num_teams).map(id=>{
+    const n=squadOf(id).length;
+    return `<div class="card squad-card">
+      <div class="squad-hd">${teamBadge(id)}<span class="squad-title">${esc(teamName(id))}</span>
+        <span class="player-meta">${n} player${n===1?'':'s'}</span></div>
+      ${squadListHTML(id)}
+      <button class="add-scorer-btn edit-only" onclick="editSquad('${id}')">${n?'✎ Edit squad':'+ Add players'}</button>
+    </div>`;
+  }).join('');
+}
+
+function openSquad(id){_squadTeam=id;_squadDraft=null;renderSquadModal();}
+function editSquad(id){if(!requireEditor())return;
+  _squadTeam=id;_squadDraft=squadOf(id).slice();renderSquadModal();
+}
+function closeSquad(){
+  _squadTeam=null;_squadDraft=null;
+  const el=document.getElementById('squad-modal');if(el)el.style.display='none';
+}
+
+function renderSquadModal(){
+  let el=document.getElementById('squad-modal');
+  if(!el){
+    el=document.createElement('div');el.id='squad-modal';el.className='club-modal';
+    el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');
+    // Tapping outside closes the list, but never throws away unsaved picks.
+    el.addEventListener('click',e=>{if(e.target===el&&!_squadDraft)closeSquad();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&_squadTeam&&!_squadDraft)closeSquad();});
+    document.body.appendChild(el);
+  }
+  const id=_squadTeam,editing=!!_squadDraft;
+  el.setAttribute('aria-label',teamName(id)+' squad');
+  el.innerHTML=`<div class="card squad-box">
+    <div class="squad-hd">${teamBadge(id)}<span class="squad-title">${esc(teamName(id))}</span>
+      ${editing?'<span class="player-meta" id="squad-count"></span>':'<button class="del" onclick="closeSquad()" aria-label="Close">✕</button>'}</div>
+    ${editing?`<div class="muted squad-help">Tap a player to add or remove them. A player can only be in one squad, so picking someone from another squad moves them here.</div>
+      <input type="search" id="squad-find" placeholder="Find a player" oninput="renderSquadPicks()">
+      <div class="squad-picks" id="squad-picks"></div>
+      <label for="squad-guest">Not on the roster?</label>
+      <div class="squad-guest"><input type="text" id="squad-guest" maxlength="60" placeholder="Type their name" onkeydown="if(event.key==='Enter')addSquadGuest()">
+        <button class="btn sm" onclick="addSquadGuest()">Add</button></div>
+      <div class="row2"><button class="btn squad-cancel" onclick="closeSquad()">Cancel</button><button class="btn" id="squad-save" onclick="saveSquad()">Save squad</button></div>`
+    :`${squadListHTML(id)}<button class="add-scorer-btn edit-only" onclick="editSquad('${esc(id)}')">${squadOf(id).length?'✎ Edit squad':'+ Add players'}</button>`}
+  </div>`;
+  el.style.display='flex';
+  if(editing)renderSquadPicks();
+}
+
+// Roster players by id, guests by their place in the draft.
+function renderSquadPicks(){
+  const box=document.getElementById('squad-picks');
+  if(!box||!_squadDraft)return;
+  const q=document.getElementById('squad-find').value.trim().toLowerCase();
+  const others=IDS.slice(0,tour.num_teams).filter(t=>t!==_squadTeam);
+  const chip=(name,on,note,call)=>`<button type="button" class="squad-chip ${on?'on':''}" aria-pressed="${on}" onclick="${call}">${on?'✓ ':''}${esc(name)}${note?` <small>${esc(note)}</small>`:''}</button>`;
+  const guests=_squadDraft.map((x,i)=>({x,i})).filter(({x})=>!_players.some(p=>p.id===x.id))
+    .filter(({x})=>x.name.toLowerCase().includes(q)).map(({x,i})=>chip(x.name,true,x.id?'':'guest',`dropSquadPick(${i})`));
+  const roster=_players.slice().sort((a,b)=>a.name.localeCompare(b.name)).filter(p=>p.name.toLowerCase().includes(q)).map(p=>{
+    const on=_squadDraft.some(x=>x.id===p.id);
+    const from=on?null:others.find(t=>squadOf(t).some(x=>x.id===p.id));
+    return chip(p.name,on,from?'with '+teamName(from):'',`toggleSquadPick('${p.id}')`);
+  });
+  box.innerHTML=guests.concat(roster).join('')||'<div class="squad-none">No player found</div>';
+  document.getElementById('squad-count').textContent=_squadDraft.length+' picked';
+}
+function toggleSquadPick(pid){
+  const at=_squadDraft.findIndex(x=>x.id===pid);
+  if(at>=0)_squadDraft.splice(at,1);
+  else{const p=_players.find(x=>x.id===pid);if(p)_squadDraft.push({id:p.id,name:p.name});}
+  renderSquadPicks();
+}
+function dropSquadPick(i){_squadDraft.splice(i,1);renderSquadPicks();}
+function addSquadGuest(){
+  const inp=document.getElementById('squad-guest'),name=inp.value.trim();
+  if(!name)return;
+  if(!_squadDraft.some(x=>sameSquadPlayer(x,{name})))_squadDraft.push({name});
+  inp.value='';
+  renderSquadPicks();
+}
+async function saveSquad(){if(!requireEditor())return;
+  addSquadGuest();   // a name typed but not yet added still counts
+  const id=_squadTeam,mine=_squadDraft,btn=document.getElementById('squad-save');
+  btn.disabled=true;
+  // Start from what's saved now, so two people filling in different squads
+  // at the same time don't wipe each other's.
+  const cur=await supa.from('tournaments').select('*').eq('id',tour.id).single();
+  let error=cur.error;
+  if(!error){
+    const squads={};
+    Object.entries(cur.data.squads||{}).forEach(([t,list])=>{
+      if(t!==id)squads[t]=list.filter(x=>!mine.some(m=>sameSquadPlayer(m,x)));
+    });
+    squads[id]=mine;
+    ({error}=await supa.from('tournaments').update({squads}).eq('id',tour.id));
+    if(!error)tour.squads=squads;
+  }
+  if(error){
+    btn.disabled=false;
+    alert('Could not save the squad.\n\n'+(error.message||'')+'\n\nIf this mentions a missing column, run migrations/schema-squads.sql in Supabase.');
+    return;
+  }
+  closeSquad();
+  renderSquads();
+}
 
 function isLeague(m){return !m.stage||m.stage==='league';}
 function isKnockout(m){return m.stage==='third'||m.stage==='final';}
@@ -836,11 +1004,11 @@ function matchCardHTML(m,title){
       <div class="match-hd"><span>${title}</span>
         <span class="pill ${played?'pill-played':'pill-not'}" id="badge-${m.id}">${played?'✓ Played':'Not played'}</span></div>
       <div class="match-row">
-        <div class="tn">${teamBadge(m.home_team)} ${esc(teamName(m.home_team))}</div>
+        <div class="tn">${teamBadge(m.home_team)} ${teamLink(m.home_team)}</div>
         <input class="sc-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${hv}" onchange="saveScore('${m.id}','h',this.value)">
         <div class="vs-dot">vs</div>
         <input class="sc-inp" type="number" inputmode="numeric" min="0" max="99" placeholder="–" value="${av}" onchange="saveScore('${m.id}','a',this.value)">
-        <div class="tn r">${esc(teamName(m.away_team))} ${teamBadge(m.away_team)}</div>
+        <div class="tn r">${teamLink(m.away_team)} ${teamBadge(m.away_team)}</div>
       </div>
       <div class="scorers-section">
         <div class="scorers-hd">⚽ Goal scorers</div>
@@ -951,7 +1119,7 @@ function renderTable(){
   const rows=computeStandings();
   const dash='<span class="dash">–</span>';
   const tbody=rows.map((r,i)=>`<tr class="${i===0&&r.p>0?'gold':''}">
-    <td title="${esc(teamName(r.id))}">${i===0&&r.p>0?'🥇 ':''}${teamBadge(r.id)} ${esc(teamName(r.id))}</td>
+    <td title="${esc(teamName(r.id))}">${i===0&&r.p>0?'🥇 ':''}${teamBadge(r.id)} ${teamLink(r.id)}</td>
     <td>${r.p||dash}</td><td>${r.p?r.w:dash}</td><td>${r.p?r.d:dash}</td><td>${r.p?r.l:dash}</td>
     <td>${r.p?r.gf:dash}</td><td>${r.p?r.ga:dash}</td>
     <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.p?(r.gd>0?'+':'')+r.gd:dash}</td>
@@ -1897,7 +2065,7 @@ async function finishTournament(){if(!requireEditor())return;
     num_teams:tour.num_teams,
     champion:champ,
     runner_up:runner,
-    standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts})),
+    standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts,squad:squadOf(r.id).map(x=>squadPlayer(x).name)})),
     top_scorers:scorers.map(s=>({name:s.name,team:teamName(s.team),goals:s.goals})),
     final_match,
     team_names:tour.team_names||{}
@@ -1907,7 +2075,7 @@ async function finishTournament(){if(!requireEditor())return;
   tHistory.unshift(ins.data);
   renderHistory();
   alert('Saved to history 🏆'+(champ?('\nChampion: '+champ):''));
-  subshow('t-history',document.querySelectorAll('#tournament .subnav-btn')[3]);
+  subshow('t-history',document.querySelector('#tournament .subnav-btn[onclick*="t-history"]'));
 }
 
 async function loadHistory(){
@@ -1932,6 +2100,8 @@ function renderHistory(){
       <div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>
       <div class="player-info"><div class="player-name cap">${esc(s.name)}</div><div class="player-meta">${esc(s.team)}</div></div>
       <div class="top-goals">${s.goals}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
+    const squads=(h.standings||[]).filter(r=>r.squad&&r.squad.length).map(r=>
+      `<div class="hist-squad"><b>${esc(r.team)}</b> ${r.squad.map(esc).join(', ')}</div>`).join('');
     const fm=h.final_match;
     const fmScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">⚽ ${esc(n)}</div>`).join(''):'<div class="fm-scorer fm-none">No scorers</div>';
     const penScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">🥅 ${esc(n)}</div>`).join(''):'';
@@ -1966,10 +2136,11 @@ function renderHistory(){
         <button class="del" onclick="event.stopPropagation();event.preventDefault();deleteHistory('${h.id}')" title="Delete record">🗑</button>
       </summary>
       <div class="hist-body">
-        ${h.runner_up?`<div class="hist-runner">🥈 Runner-up: ${h.runner_up}</div>`:''}
+        ${h.runner_up?`<div class="hist-runner">🥈 Runner-up: ${esc(h.runner_up)}</div>`:''}
         <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${standings}</tbody></table></div>
         <div class="scorers-hd" style="margin-top:11px">⚽ Top scorers</div>${scorers}
         ${finalCard}
+        ${squads?`<div class="scorers-hd" style="margin-top:14px">👥 Squads</div>${squads}`:''}
       </div>
     </details>`;
   }).join('');

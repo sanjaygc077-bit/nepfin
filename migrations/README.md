@@ -27,6 +27,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 | 1 | `schema.sql` | `players`, `payments` |
 | 2 | `schema-tournament.sql` | `tournaments`, `matches`, `goals` (internal Cup) |
 | 3 | `schema-history.sql` | `tournament_history` |
+| 3b | `schema-squads.sql` | `tournaments.squads` (players in each cup team) |
 | 4 | `schema-dashboard.sql` | `club_settings` (Starting XI, events, social links) |
 | 5 | `schema-usage.sql` | visit analytics |
 | 6 | `schema-polls.sql` | `polls`, `poll_responses` (RSVP) |

@@ -30,6 +30,7 @@ fi
 CORE=(
   schema.sql                 # players, payments (base tables)
   schema-tournament.sql      # tournaments, matches, goals (internal Cup)
+  schema-squads.sql          # tournaments.squads (players in each cup team)
   schema-history.sql         # tournament_history
   schema-dashboard.sql       # club_settings (XI, events, socials)
   schema-usage.sql           # visit analytics
