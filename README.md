@@ -8,7 +8,7 @@ The entire frontend is a single `index.html` (vanilla HTML/CSS/JS, no build step
 
 | Tab | What it does | Access |
 |-----|--------------|--------|
-| Cup | League + knockout fixtures, score entry, goal scorers, saved history of completed tournaments | Public read/write |
+| Cup | League + knockout fixtures, score entry, goal scorers, squads with a team randomizer, saved history of completed tournaments | Public read/write |
 | Dash | Club dashboard: upcoming tournament/events, money totals | Public read |
 | XI | Starting XI builder (formation + 11 picks) | Public read |
 | Roster | Player list with inline editing | Public read, login to edit |
@@ -30,6 +30,7 @@ Other bits:
 nepfin/
 ├── index.html              # Page layout
 ├── js/app.js               # App logic (a club's site)
+├── js/randomizer.js        # Cup team randomizer (whole pool / round by round)
 ├── js/club.js              # Which club, its branding, Team & club page
 ├── js/landing.js           # Product page + "Create your club" wizard
 ├── css/styles.css          # Styles (club site)
