@@ -671,7 +671,10 @@ body.can-edit .cup-nav{grid-template-columns:repeat(6,1fr)}
 .rz-row>span:first-child{min-width:0;overflow-wrap:anywhere}
 .rz-row small{color:var(--muted)}
 .rz-result{margin-bottom:18px;padding:10px 14px;border-radius:9px;background:var(--bg2)}
-.rz-result .rz-row b{text-align:right;overflow-wrap:anywhere}
+.rz-result .rz-row>span:first-child{flex:0 0 auto;max-width:40%}
+.rz-result .rz-row b{text-align:right;min-width:0;overflow-wrap:anywhere}
+.rz-rest{margin-top:10px}
+.rz-rest+.rz-help{margin:6px 0 14px;text-align:center}
 .rz-done{margin:6px 0 14px;font-weight:600;color:var(--green)}
 .rz-fresh .rz-new{animation:rzIn .35s ease both;animation-delay:calc(var(--i)*.12s)}
 @keyframes rzIn{from{opacity:0;transform:translateY(8px)}}
