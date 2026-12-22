@@ -41,6 +41,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 |------|--------|
 | `schema-lockdown.sql` | Anyone can **view**. Only people in the `club_admins` table can **change** anything (`coach` = everything except Money, `admin` = everything). Payment rows are admin-only; the public dashboard gets totals from `money_summary()`. Anyone can still add an RSVP answer, but can't change or delete one. Also locks photo uploads in the `snaps` bucket to admins/coaches. |
 | `schema-multiclub.sql` | Turns the site into a multi-club service. Adds `clubs` (name, address, colours, crest, banner, hero words, sponsors), `club_members` (owner / admin / coach / player), `club_invites` and `platform_admins`. Every table gets a `club_id`; existing rows become the first club (Nepcali FC). The app sends an `x-club-id` header and the database only shows and changes that club's rows. Run after `schema-lockdown.sql`. |
+| `schema-open-scores.sql` | Adds `clubs.open_scores` (off by default). When an owner or admin switches it on in Cup > Setup, anyone can enter scores for the current cup through `enter_score()`; everything else stays editor-only. |
 
 The table files above only switch Row Level Security **on**; they no longer add
 any "anyone can edit" rules, so re-running one of them can't reopen the site.

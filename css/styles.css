@@ -684,10 +684,13 @@ body:not(.can-edit) :is(
   [onclick^="toggleHeroSnap"],[onclick^="setSetupCount"]
 ){display:none!important}
 body:not(.can-edit) :is(
-  [onchange^="saveScore"],[onchange^="savePenScore"],[onchange^="setGoalField"],[onchange^="setPenField"],
+  [onchange^="savePenScore"],[onchange^="setGoalField"],[onchange^="setPenField"],
   [onchange^="setPick"],[onchange^="setFormation"],[onchange^="updatePlayer"],[onchange^="setPlayerRating"],
   [onchange^="cmSetEvent"],[oninput^="cmSetEvent"],[onchange^="saveTournamentInfo"],[onchange^="mdSetStatus"]
 ){pointer-events:none;background:transparent;border-color:transparent;-webkit-appearance:none;appearance:none}
+body:not(.can-score) [onchange^="saveScore"]{pointer-events:none;background:transparent;border-color:transparent;-webkit-appearance:none;appearance:none}
+.check-row{display:flex;align-items:center;gap:10px;margin:0;font-size:14px;text-transform:none;letter-spacing:0;color:var(--ink);cursor:pointer}
+.check-row input{width:20px;height:20px;margin:0;flex-shrink:0;accent-color:var(--crimson)}
 
 /* ---- Multi-club: hero without photos, lettering styles, team screen ---- */
 .mu-hero-bg{background:var(--club-hero-bg,linear-gradient(135deg,var(--crimson-d),var(--chrome)))}

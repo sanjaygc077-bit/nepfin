@@ -61,6 +61,8 @@ let isLoggedIn=false;
 let userEmail=null,userRole=null;
 function canEditMoney(){return ['owner','admin','superadmin'].includes(userRole);}
 function canEdit(){return ['owner','admin','coach','superadmin'].includes(userRole);}
+// Cup scores can be opened to everyone (Cup > Setup, migrations/schema-open-scores.sql).
+function canScore(){return canEdit()||!!(CLUB&&CLUB.open_scores);}
 async function loadRole(){
   userRole=null;isSuper=false;
   if(!isLoggedIn||!supa)return applyRoleUI();
@@ -73,6 +75,7 @@ async function loadRole(){
 }
 function applyRoleUI(){
   document.body.classList.toggle('can-edit',canEdit());
+  document.body.classList.toggle('can-score',canScore());
   document.body.classList.toggle('can-money',canEditMoney());
   document.body.classList.toggle('can-manage',canManage());
   document.body.classList.toggle('signed-in',!!isLoggedIn);
@@ -292,10 +295,12 @@ async function generateTournament(){if(!requireEditor())return;
   subshow('t-scores',document.querySelectorAll('.subnav-btn')[0]);
 }
 
-async function saveScore(matchId,side,val){if(!requireEditor())return;
+async function saveScore(matchId,side,val){if(!canScore()&&!requireEditor())return;
   const v=val.trim()===''?null:Math.max(0,parseInt(val)||0);
   const col=side==='h'?'home_goals':'away_goals';
-  await supa.from('matches').update({[col]:v}).eq('id',matchId);
+  const {error}=canEdit()?await supa.from('matches').update({[col]:v}).eq('id',matchId)
+    :await supa.rpc('enter_score',{p_match:matchId,p_side:side,p_goals:v});
+  if(error){alert('Could not save the score.\n\n'+(error.message||''));renderTournament();return;}
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
   const changed=await ensureKnockouts();
   if(changed){renderTournament();}else{renderTable();updatePlayedBadge(matchId);}
@@ -306,6 +311,11 @@ document.addEventListener('wheel',()=>{
   const el=document.activeElement;
   if(el&&el.classList.contains('sc-inp'))el.blur();
 },{passive:true,capture:true});
+async function setOpenScores(on){
+  const {error}=await supa.rpc('set_open_scores',{p_on:on});
+  if(error)alert('Could not change this.\n\n'+(error.message||''));else CLUB.open_scores=on;
+  applyRoleUI();renderSetup();
+}
 async function addGoal(matchId){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);
   const ins=await supa.from('goals').insert({match_id:matchId,team:m.home_team,scorer:''}).select().single();
@@ -821,6 +831,7 @@ function knockoutWinner(m){
 function renderTournament(){renderSetup();renderMatches();renderSquads();renderTable();renderMatchday();renderResults();updateWelcomeStats();renderLiveStrip();}
 
 function renderSetup(){
+  const os=document.getElementById('t-open-scores');if(os)os.checked=!!(CLUB&&CLUB.open_scores);
   const cg=document.getElementById('t-count-grid');
   cg.innerHTML=[3,4,5,6,7].map(n=>`<button class="count-btn ${n===setupNum?'on':''}" onclick="setSetupCount(${n})">${n}</button>`).join('');
   let html='';

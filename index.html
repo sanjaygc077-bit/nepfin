@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=22">
+<link rel="stylesheet" href="css/styles.css?v=23">
 <link rel="stylesheet" href="css/landing.css?v=2">
 <script>/* no ?club= → product page; hide the club home until we know */if(!/[?&]club=/.test(location.search))document.documentElement.classList.add('no-club');</script>
 </head>
@@ -514,6 +514,11 @@
         <div class="card-hd">Team names (optional)</div>
         <div id="t-team-names"></div>
       </div>
+      <div class="card manage-only">
+        <div class="card-hd">Who can enter scores</div>
+        <label class="check-row"><input type="checkbox" id="t-open-scores" onchange="setOpenScores(this.checked)"> Anyone with the link, without signing in</label>
+        <div class="muted">Only the score boxes open up. Goal scorers, penalties, squads and fixtures still need a coach or admin.</div>
+      </div>
       <button class="btn" onclick="generateTournament()">Generate fixtures →</button>
     </div>
 
@@ -576,6 +581,6 @@
 <script src="config.js?v=4"></script>
 <script src="js/club.js?v=3"></script>
 <script src="js/landing.js?v=2"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/app.js?v=17"></script>
 </body>
 </html>
