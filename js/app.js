@@ -855,7 +855,10 @@ function sameSquadPlayer(a,b){
 function squadPlayer(x){return (x.id&&_players.find(p=>p.id===x.id))||{name:x.name};}
 // Teams are usually named after their captain ("Manoj"), so mark the one squad
 // player that name points to. No mark when it matches nobody, or several.
+// A captain chosen in the randomizer is marked on the entry and wins.
 function captainIndex(id,list){
+  const set=list.findIndex(x=>x.captain);
+  if(set>=0)return set;
   const cap=teamName(id).trim().toLowerCase();
   const names=list.map(x=>squadPlayer(x).name.trim().toLowerCase());
   for(const hit of [n=>n===cap,n=>n.split(/\s+/)[0]===cap]){
