@@ -293,6 +293,12 @@ async function saveScore(matchId,side,val){if(!requireEditor())return;
   const changed=await ensureKnockouts();
   if(changed){renderTournament();}else{renderTable();updatePlayedBadge(matchId);}
 }
+// Scrolling the mouse wheel over a focused number box changes its value (and
+// saves it). Drop focus instead, so the page scrolls and the score stays put.
+document.addEventListener('wheel',()=>{
+  const el=document.activeElement;
+  if(el&&el.classList.contains('sc-inp'))el.blur();
+},{passive:true,capture:true});
 async function addGoal(matchId){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);
   const ins=await supa.from('goals').insert({match_id:matchId,team:m.home_team,scorer:''}).select().single();
@@ -822,8 +828,9 @@ function isKnockout(m){return m.stage==='third'||m.stage==='final';}
 // league fixtures (Scores tab) and the knockout fixtures (Table tab).
 function matchCardHTML(m,title){
   const played=isPlayed(m);
-  const hv=played?m.home_goals:'';
-  const av=played?m.away_goals:'';
+  // Show a saved score even when the other side is still blank.
+  const hv=m.home_goals??'';
+  const av=m.away_goals??'';
   const showPens=isKnockout(m)&&played&&m.home_goals===m.away_goals;
   return `<div class="match-card" id="mc-${m.id}">
       <div class="match-hd"><span>${title}</span>
