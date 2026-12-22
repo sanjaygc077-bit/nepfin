@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=26">
+<link rel="stylesheet" href="css/styles.css?v=27">
 <link rel="stylesheet" href="css/landing.css?v=2">
 <script>/* no ?club= → product page; hide the club home until we know */if(!/[?&]club=/.test(location.search))document.documentElement.classList.add('no-club');</script>
 </head>
@@ -450,6 +450,7 @@
     <div class="card">
       <div class="card-hd">Roster (<span id="roster-count">0</span>)</div>
       <div class="muted" style="margin-bottom:10px">Tap a player to expand their photo &amp; rating card.</div>
+      <button class="btn light ri-open edit-only" onclick="openImport()">Import from a list, spreadsheet or photo</button>
       <div id="roster-list"><div class="skel-list"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
     </div>
     <div class="card edit-only" id="roster-add-card">
@@ -586,6 +587,7 @@
 <script src="js/club.js?v=3"></script>
 <script src="js/landing.js?v=2"></script>
 <script src="js/randomizer.js?v=3"></script>
+<script src="js/import.js?v=1"></script>
 <script src="js/app.js?v=20"></script>
 </body>
 </html>
