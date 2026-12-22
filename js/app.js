@@ -905,18 +905,26 @@ function squadListHTML(id){
   }).join('');
 }
 
+function savedSquadCount(){return IDS.slice(0,tour.num_teams).filter(id=>squadOf(id).length).length;}
 function renderSquads(){
   const el=document.getElementById('t-squad-list');
   if(!el||!tour)return;
+  document.getElementById('t-squads-clear').hidden=!savedSquadCount();
   el.innerHTML=IDS.slice(0,tour.num_teams).map(id=>{
     const n=squadOf(id).length;
     return `<div class="card squad-card">
       <div class="squad-hd">${teamBadge(id)}<span class="squad-title">${esc(teamName(id))}</span>
         <span class="player-meta">${n} player${n===1?'':'s'}</span></div>
       ${squadListHTML(id)}
-      <button class="add-scorer-btn edit-only" onclick="editSquad('${id}')">${n?'✎ Edit squad':'+ Add players'}</button>
+      ${squadActionsHTML(id)}
     </div>`;
   }).join('');
+}
+
+function squadActionsHTML(id){
+  const n=squadOf(id).length;
+  return `<div class="squad-acts edit-only"><button class="add-scorer-btn" onclick="editSquad('${esc(id)}')">${n?'✎ Edit squad':'+ Add players'}</button>
+    ${n?`<button class="add-scorer-btn" onclick="deleteSquads('${esc(id)}')">🗑 Delete squad</button>`:''}</div>`;
 }
 
 function openSquad(id){_squadTeam=id;_squadDraft=null;renderSquadModal();}
@@ -946,11 +954,12 @@ function renderSquadModal(){
     ${editing?`<div class="muted squad-help">Tap a player to add or remove them. A player can only be in one squad, so picking someone from another squad moves them here.</div>
       <input type="search" id="squad-find" placeholder="Find a player" oninput="renderSquadPicks()">
       <div class="squad-picks" id="squad-picks"></div>
+      <div class="rz-links"><button type="button" onclick="_squadDraft=[];renderSquadPicks()">Remove everyone</button></div>
       <label for="squad-guest">Player from outside the club</label>
       <div class="squad-guest"><input type="text" id="squad-guest" maxlength="60" placeholder="Type their name, then Add" onkeydown="if(event.key==='Enter')addSquadGuest()">
         <button class="btn sm" onclick="addSquadGuest()">Add</button></div>
       <div class="row2"><button class="btn squad-cancel" onclick="closeSquad()">Cancel</button><button class="btn" id="squad-save" onclick="saveSquad()">Save squad</button></div>`
-    :`${squadListHTML(id)}<button class="add-scorer-btn edit-only" onclick="editSquad('${esc(id)}')">${squadOf(id).length?'✎ Edit squad':'+ Add players'}</button>`}
+    :squadListHTML(id)+squadActionsHTML(id)}
   </div>`;
   el.style.display='flex';
   if(editing)renderSquadPicks();
@@ -987,6 +996,27 @@ function addSquadGuest(){
   inp.value='';
   renderSquadPicks();
 }
+// Empties one team's squad, or every squad in the current cup when no team is
+// given. Teams, fixtures, scores and Cup history are not touched.
+async function deleteSquads(id){if(!requireEditor())return false;
+  const what=id?teamName(id)+'\'s squad':'all squads in this cup';
+  if(!confirm('Delete '+what+'?\n\nThe players stay on the roster, and scores and history are not touched. This can\'t be undone.'))return false;
+  // Start from what's saved now, so someone else's changes to other teams stay.
+  const cur=await supa.from('tournaments').select('*').eq('id',tour.id).single();
+  let error=cur.error,squads={};
+  if(!error){
+    if(id){squads={...cur.data.squads};delete squads[id];}
+    const res=await supa.from('tournaments').update({squads}).eq('id',tour.id).select('id');
+    error=res.error||(res.data&&res.data.length?null:{message:'You may have been signed out. Sign in again and retry.'});
+  }
+  if(error){alert('Could not delete '+what+'.\n\n'+(error.message||''));return false;}
+  tour.squads=squads;
+  if(_squadTeam)closeSquad();
+  renderSquads();
+  return true;
+}
+// From the Squads tab this also drops any draw waiting in the randomizer.
+async function deleteAllSquads(){if(await deleteSquads())rzForget();}
 async function saveSquad(){if(!requireEditor())return;
   addSquadGuest();   // a name typed but not yet added still counts
   const id=_squadTeam,mine=_squadDraft,btn=document.getElementById('squad-save');

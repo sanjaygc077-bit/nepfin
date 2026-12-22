@@ -51,9 +51,22 @@ function closeRandomizer(){
   _rz=null;
   const el=document.getElementById('rz-modal');if(el)el.style.display='none';
 }
+// From a draw: back to the same players with nobody placed. From the player
+// list: nobody picked either.
 function rzStartOver(){
-  if(_rz.draws.length&&!confirm('Clear this draw and start again?'))return;
-  rzForget();_rz=rzFresh();renderRandomizer();
+  const drawn=_rz.draws.length>0,inDraw=_rz.step==='draw';
+  if((drawn||_rz.pool.length)&&!confirm(inDraw?'Clear this draw and start over with the same players?':'Start over with nobody picked?'+(drawn?' This also clears the draw.':'')))return;
+  const pool=inDraw?_rz.pool:[],caps=inDraw?_rz.caps:null;
+  _rz=rzFresh();_rz.pool=pool;
+  if(caps)_rz.caps=caps;
+  renderRandomizer();
+  document.getElementById('rz-modal').scrollTop=0;
+}
+// Empties the squads saved in the cup; the draw on screen stays.
+async function rzDeleteSaved(){
+  if(!await deleteSquads()||!_rz)return;
+  delete _rz.saved;
+  renderRandomizer();
 }
 
 // ---- The draw ----
@@ -179,8 +192,9 @@ function renderRandomizer(fresh){
   rzStore();
   const body=_rz.step==='pool'?rzPoolHTML():_rz.mode==='whole'?rzWholeHTML():rzRoundsHTML(fresh);
   el.innerHTML=`<div class="card rz-box ${fresh?'rz-fresh':''}">
-    <div class="squad-hd"><span class="squad-title">🎲 Team randomizer</span><button class="del" onclick="closeRandomizer()" aria-label="Close">✕</button></div>
-    ${body}</div>`;
+    <div class="squad-hd"><span class="squad-title">🎲 Team randomizer</span><button type="button" class="rz-over" onclick="rzStartOver()">↻ Start over</button><button class="del" onclick="closeRandomizer()" aria-label="Close">✕</button></div>
+    ${body}
+    ${savedSquadCount()?'<div class="rz-links rz-end"><button type="button" onclick="rzDeleteSaved()">🗑 Delete the squads saved in the cup</button></div>':''}</div>`;
   el.style.display='flex';
   if(fresh)el.scrollTop=0;
   if(_rz.step==='pool')rzPoolChips();
@@ -209,8 +223,7 @@ function rzPoolHTML(){
     <div class="rz-modes">
       <button class="rz-mode" onclick="rzStart('whole')"><b>${going?'Randomize everyone left':'Whole pool'}</b><span>${going?'Players already drawn stay with their captain. The others are shared out on top.':'Everyone is shared out at random in one go.'}</span></button>
       <button class="rz-mode" onclick="rzStart('rounds')"><b>${going?'Continue the rounds':'Round by round'}</b><span>Captains choose ${rzTeamIds().length} players of a similar level, the draw gives one to each, then repeat.</span></button>
-    </div>
-    ${_rz.draws.length?'<div class="rz-links rz-end"><button type="button" onclick="rzStartOver()">Start over</button></div>':''}`;
+    </div>`;
 }
 function rzPoolChips(){
   rzStore();
@@ -246,7 +259,7 @@ function rzWholeHTML(){
     <div class="row2"><button class="btn squad-cancel" onclick="rzReshuffle()">Shuffle again</button>${rzSaveHTML()}</div>
     ${rzEndLinks()}`;
 }
-function rzEndLinks(){return '<div class="rz-links rz-end"><button type="button" onclick="rzBack()">Change players</button><button type="button" onclick="rzStartOver()">Start over</button></div>';}
+function rzEndLinks(){return '<div class="rz-links rz-end"><button type="button" onclick="rzBack()">Change players</button></div>';}
 
 function rzRoundsHTML(fresh){
   const left=rzLeft(),n=rzRoundCount(),t=rzTeamIds().length,size=rzRoundSize();
