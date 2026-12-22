@@ -11,4 +11,6 @@ psql -d t -f ../schema-multiclub.sql
 psql -d t -f multiclub-access-test.sql  # prints PASS / FAIL per rule (85 checks)
 psql -d t -f ../schema-open-scores.sql
 psql -d t -f open-scores-test.sql
+psql -d t -f ../schema-no-truncate.sql
+psql -d t -f no-visitor-deletes-test.sql
 ```
