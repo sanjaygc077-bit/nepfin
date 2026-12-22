@@ -21,7 +21,8 @@ const ROLE_HELP={
 };
 
 function hEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
-function appName(){return (typeof APP_NAME!=='undefined'&&APP_NAME)||'ClubSite';}
+function appName(){return (typeof APP_NAME!=='undefined'&&APP_NAME)||'SquadNest';}
+function appShort(){return (typeof APP_SHORT!=='undefined'&&APP_SHORT)||'';}
 function appDomain(){return (typeof APP_DOMAIN!=='undefined'&&APP_DOMAIN)||'';}
 
 function currentClubSlug(){

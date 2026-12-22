@@ -16,6 +16,7 @@
 .lp-brand{display:flex;align-items:center;gap:9px;font-family:var(--head);font-weight:700;font-size:22px;color:var(--lp-ink)!important;text-decoration:none}
 .lp-logo{width:34px;height:34px;border-radius:10px;background:var(--lp-pitch);display:grid;place-items:center}
 .lp-logo svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:1.8}
+.lp-logo b{color:#fff;font-size:14px;line-height:1;letter-spacing:.3px}
 .lp-links{display:flex;gap:18px;margin-left:12px}
 .lp-links a{color:var(--lp-txt)!important;text-decoration:none;font-size:15px}
 .lp-links a:hover{color:var(--lp-ink)!important}

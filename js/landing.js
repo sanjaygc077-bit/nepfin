@@ -81,7 +81,7 @@ function productHtml(){
   return `
   <div class="lp-legacy" id="lp-legacy" style="display:none"></div>
   <header class="lp-top">
-    <a class="lp-brand" href="${hEsc(productUrl('home'))}"><span class="lp-logo">${lpIcon('<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 2.9-1.5 4.7h-5L8 10.4z"/>')}</span>${n}</a>
+    <a class="lp-brand" href="${hEsc(productUrl('home'))}"><span class="lp-logo" aria-hidden="true">${appShort()?`<b>${hEsc(appShort())}</b>`:lpIcon('<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 2.9-1.5 4.7h-5L8 10.4z"/>')}</span>${n}</a>
     <nav class="lp-links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#find">Find my club</a></nav>
     <span class="lp-who" id="lp-who"></span>
     <button class="lp-btn sm" onclick="openWizard()">Create your club</button>
@@ -150,6 +150,7 @@ async function landingBoot(){
   if(csRedirecting)return;
   document.documentElement.classList.add('no-club');
   document.title=appName()+' — your football club’s website';
+  document.querySelectorAll('[data-club-meta="name"]').forEach(m=>m.setAttribute('content',appName()));
   const root=document.getElementById('product');
   root.innerHTML=productHtml();root.style.display='block';
   if(typeof SUPABASE_URL==='undefined'||!SUPABASE_URL)return;

@@ -13,17 +13,19 @@ const SUPABASE_URL      = "https://rdozvtawbtupaoqlrbhu.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_bY_R9mm6nyQCkmsoua2ilA_GvxoZE_4";
 
 // ============================================================
-// PRODUCT — placeholder name and address until a real one is picked.
+// PRODUCT — its name and web address.
 //   APP_NAME     shown where no club is involved (e.g. "Start a club").
+//   APP_SHORT    short form of the name, shown in the logo badge.
 //   APP_DOMAIN   once you own a domain with wildcard subdomains, put it
-//                here (e.g. "clubsite.app") and each club lives at
-//                <club>.clubsite.app. Leave "" to use ?club=<address>.
+//                here (e.g. "example.com") and each club lives at
+//                <club>.example.com. Leave "" to use ?club=<address>.
 //   LEGACY_CLUB  the club that lived at the bare address before the product
 //                page existed. Old links like ".../nepfin/#rsvp" and people
 //                who have visited it before are sent there. "" = nobody.
 // The bare address (no ?club=) shows the product page: what APP_NAME does
 // and "Create your club". Add ?home to always see it.
 // ============================================================
-const APP_NAME     = "ClubSite";
+const APP_NAME     = "SquadNest";
+const APP_SHORT    = "SNJ";
 const APP_DOMAIN   = "";
 const LEGACY_CLUB  = "nepcali";
