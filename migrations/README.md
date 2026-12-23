@@ -26,6 +26,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 |---|------|---------|
 | 1 | `schema.sql` | `players`, `payments` |
 | 2 | `schema-tournament.sql` | `tournaments`, `matches`, `goals` (internal Cup) |
+| 2b | `schema-penalties.sql` | `matches.pens_home / pens_away / pen_scorers` (shoot-outs) |
 | 3 | `schema-history.sql` | `tournament_history` |
 | 3b | `schema-squads.sql` | `tournaments.squads` (players in each cup team) |
 | 4 | `schema-dashboard.sql` | `club_settings` (Starting XI, events, social links) |
@@ -43,6 +44,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 | `schema-multiclub.sql` | Turns the site into a multi-club service. Adds `clubs` (name, address, colours, crest, banner, hero words, sponsors), `club_members` (owner / admin / coach / player), `club_invites` and `platform_admins`. Every table gets a `club_id`; existing rows become the first club (Nepcali FC). The app sends an `x-club-id` header and the database only shows and changes that club's rows. Run after `schema-lockdown.sql`. |
 | `schema-secure-team.sql` | Invites that only work through the personal link the inviter sends, the team list, and handing over a club (owner only). Run right after `schema-multiclub.sql`. |
 | `schema-open-scores.sql` | Adds `clubs.open_scores` (off by default). When an owner or admin switches it on in Cup > Setup, anyone can enter scores for the current cup through `enter_score()`; everything else stays editor-only. |
+| `schema-keep-records.sql` | Deleting a player keeps their payments (`payments.player_name`). Matches with a result can only be erased by `generate_fixtures()`, which replaces a cup's fixtures in one step after the person agreed to it. |
 | `schema-no-truncate.sql` | Removes the default permission to empty whole tables from visitors and signed-in users. Run last. |
 
 The table files above only switch Row Level Security **on**; they no longer add
