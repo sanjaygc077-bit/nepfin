@@ -66,12 +66,15 @@ function canScore(){return canEdit()||!!(CLUB&&CLUB.open_scores);}
 async function loadRole(){
   userRole=null;isSuper=false;
   if(!isLoggedIn||!supa)return applyRoleUI();
-  // Pending invites for this email turn into team memberships on sign-in.
-  try{await supa.rpc('accept_invites');}catch(e){}
+  const invite=inviteCode();
+  const joined=invite?await supa.rpc('accept_invite',{p_code:invite}):null;
   const [r,s]=await Promise.all([supa.rpc('my_club_role'),supa.rpc('is_super_admin')]);
   if(!r.error)userRole=r.data||null;
   isSuper=!s.error&&s.data===true;
   applyRoleUI();
+  // Someone already on the team who reopens their old link needs no message.
+  if(joined&&(!joined.error||userRole))forgetInvite();
+  else if(joined)alert('This invite could not be used.\n\n'+joined.error.message+'\n\nSigned in as: '+(userEmail||'unknown'));
 }
 function applyRoleUI(){
   document.body.classList.toggle('can-edit',canEdit());
@@ -190,6 +193,11 @@ async function updatePlayer(id,field,val){if(!requireEditor())return;
 // Escape any user-entered text before it goes into innerHTML (text or attribute).
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function escAttr(s){return esc(s);}
+// A value passed to a function inside onclick="…". The browser undoes esc()
+// before running the code, so quotes in the value need JSON as well.
+function jsArg(s){return esc(JSON.stringify(String(s==null?'':s)));}
+// An address inside style="…url('…')": nothing in it may end the url().
+function cssUrl(u){return esc(String(u==null?'':u).replace(/["'()\\\s]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0')));}
 function teamOpts(sel){return '<option value="">— team —</option>'+IDS.map(id=>`<option value="${id}" ${sel===id?'selected':''}>Team ${id}</option>`).join('');}
 function posOpts(sel){return '<option value="">— pos —</option>'+['GK','DEF','MID','FWD'].map(o=>`<option value="${o}" ${sel===o?'selected':''}>${o}</option>`).join('');}
 
@@ -571,7 +579,7 @@ function renderEvents(){
   const evs=(_settings.events||[]).slice().sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
   el.innerHTML=evs.length?evs.map(e=>`<div class="list-row"><span class="badge">📌</span>
     <div class="player-info"><div class="player-name">${escAttr(e.name)}</div><div class="player-meta">${e.date?fmtDate(e.date):'No date set'}</div></div>
-    <button class="del" onclick="deleteEvent('${e.id}')">🗑</button></div>`).join(''):'<div class="empty">No events yet</div>';
+    <button class="del" onclick="deleteEvent(${jsArg(e.id)})">🗑</button></div>`).join(''):'<div class="empty">No events yet</div>';
 }
 
 // ---- Starting XI ----
@@ -594,7 +602,7 @@ function renderLineup(){
       const p=_players.find(pl=>pl.name===nm);
       const num=p&&p.jersey_no?p.jersey_no:(i+1);
       const shirt=(p&&p.photo_url)
-        ? `<div class="xi-shirt photo" style="background-image:url('${escAttr(p.photo_url)}')"><span class="xi-badge">${num}</span></div>`
+        ? `<div class="xi-shirt photo" style="background-image:url('${cssUrl(p.photo_url)}')"><span class="xi-badge">${num}</span></div>`
         : `<div class="xi-shirt ${nm?'':'empty'}">${nm?num:s[0]}</div>`;
       return `<div class="xi-tok" style="left:${s[1]}%;top:${s[2]}%">
         ${shirt}
@@ -657,7 +665,7 @@ function renderRoster(players){
       }
       // Simple list row: "10. Krisham" — leading number is the jersey number.
       // Tapping the name expands a detail panel with the player's photo.
-      const meta=(p.team||p.position)?`<div class="player-meta">${p.team?'Team '+p.team:''}${p.team&&p.position?' · ':''}${p.position||''}</div>`:'';
+      const meta=(p.team||p.position)?`<div class="player-meta">${esc([p.team?'Team '+p.team:'',p.position].filter(Boolean).join(' · '))}</div>`:'';
       const lead=p.jersey_no!=null?`${p.jersey_no}. `:'';
       const cam=p.photo_url?'📷':'';
       const edit=`<button class="del" style="color:var(--gold-l)" onclick="editPlayer('${p.id}')">✏️</button><button class="del" onclick="deletePlayer('${p.id}')">🗑</button>`;
@@ -683,7 +691,7 @@ function togglePlayer(id){
 }
 function playerDetailHTML(p){
   const avatar=p.photo_url
-    ? `<div class="pd-avatar" style="background-image:url('${escAttr(p.photo_url)}')"></div>`
+    ? `<div class="pd-avatar" style="background-image:url('${cssUrl(p.photo_url)}')"></div>`
     : `<div class="pd-avatar empty">${escAttr((p.name||'?').trim().charAt(0).toUpperCase())}</div>`;
   const info=[p.jersey_no!=null?('#'+p.jersey_no):'',p.team?('Team '+p.team):'',p.position||''].filter(Boolean).join(' · ');
   const changeLbl=p.photo_url?'Change photo':'Add photo';
@@ -813,7 +821,7 @@ function renderMoneyStats(players,payments){
   if(sum)sum.textContent=`${players.length} players · Balance = Collected − Spent`+(owed?` · Outstanding $${owed.toFixed(2)}`:'');
   const byTeam={};players.forEach(p=>{const t=p.team||'?';byTeam[t]=(byTeam[t]||0)+1;});
   const teams=Object.keys(byTeam).sort();
-  document.getElementById('d-teams').innerHTML=teams.length?teams.map(t=>`<div class="list-row">${teamBadge(t)}<div class="player-info"><div class="player-name">Team ${t}</div></div><div class="player-meta">${byTeam[t]} player${byTeam[t]>1?'s':''}</div></div>`).join(''):'<div class="empty">No players yet</div>';
+  document.getElementById('d-teams').innerHTML=teams.length?teams.map(t=>`<div class="list-row">${teamBadge(t)}<div class="player-info"><div class="player-name">Team ${esc(t)}</div></div><div class="player-meta">${byTeam[t]} player${byTeam[t]>1?'s':''}</div></div>`).join(''):'<div class="empty">No players yet</div>';
 }
 
 function isPlayed(m){return m.home_goals!==null&&m.away_goals!==null&&m.home_goals!==undefined&&m.away_goals!==undefined;}
@@ -1104,8 +1112,8 @@ function renderPenScorers(matchId){
   const list=Array.isArray(m.pen_scorers)?m.pen_scorers:[];
   cont.innerHTML=list.map((g,idx)=>`<div class="scorer-entry">
     <select class="team-sel" onchange="setPenField('${matchId}',${idx},'team',this.value)">
-      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${esc(teamName(m.home_team))}</option>
-      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${esc(teamName(m.away_team))}</option>
+      <option value="${esc(m.home_team)}" ${g.team===m.home_team?'selected':''}>${esc(teamName(m.home_team))}</option>
+      <option value="${esc(m.away_team)}" ${g.team===m.away_team?'selected':''}>${esc(teamName(m.away_team))}</option>
     </select>
     <input class="name-inp" type="text" placeholder="penalty scorer" value="${esc(g.scorer)}" onchange="setPenField('${matchId}',${idx},'scorer',this.value)">
     <button class="rm-btn" onclick="removePenScorer('${matchId}',${idx})">×</button></div>`).join('');
@@ -1126,8 +1134,8 @@ function renderMatchGoals(matchId){
   const list=tGoals.filter(g=>g.match_id===matchId);
   cont.innerHTML=list.map(g=>`<div class="scorer-entry">
     <select class="team-sel" onchange="setGoalField('${g.id}','team',this.value)">
-      <option value="${m.home_team}" ${g.team===m.home_team?'selected':''}>${esc(teamName(m.home_team))}</option>
-      <option value="${m.away_team}" ${g.team===m.away_team?'selected':''}>${esc(teamName(m.away_team))}</option>
+      <option value="${esc(m.home_team)}" ${g.team===m.home_team?'selected':''}>${esc(teamName(m.home_team))}</option>
+      <option value="${esc(m.away_team)}" ${g.team===m.away_team?'selected':''}>${esc(teamName(m.away_team))}</option>
     </select>
     <input class="name-inp" type="text" placeholder="scorer name" value="${esc(g.scorer)}" onchange="setGoalField('${g.id}','scorer',this.value)">
     <button class="rm-btn" onclick="removeGoal('${g.id}')">×</button></div>`).join('');
@@ -1215,7 +1223,7 @@ function renderScorers(){
   const el=document.getElementById('t-scorers');
   el.innerHTML=all.length?all.map((s,i)=>`<div class="top-row"><div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>${teamBadge(s.team)}
     <div class="player-info"><div class="player-name cap">${esc(s.name)}</div><div class="player-meta">${esc(teamName(s.team))}</div></div>
-    <div class="top-goals">${s.goals}</div></div>`).join(''):'<div class="empty">No goals logged yet</div>';
+    <div class="top-goals">${esc(s.goals)}</div></div>`).join(''):'<div class="empty">No goals logged yet</div>';
 }
 
 // ---- Matchday live graphics (shareable broadcast card) ----
@@ -1299,7 +1307,7 @@ function mdNormCustom(){
 function mdPreviewHTML(d){
   const stCls=d.status==='live'?'live':d.status==='ft'?'ft':'up';
   const stTxt=d.status==='live'?'● Live':d.status==='ft'?'Full-time':'Upcoming';
-  const nums=(d.status==='up')?`<span class="dash" style="font-size:26px">vs</span>`:`${d.hs}<span class="dash">-</span>${d.as}`;
+  const nums=(d.status==='up')?`<span class="dash" style="font-size:26px">vs</span>`:`${esc(d.hs)}<span class="dash">-</span>${esc(d.as)}`;
   const evs=(d.events||[]).filter(e=>(e.text&&e.text.trim())||e.type==='goal');
   const ev=evs.length?evs.map(e=>{
     if(e.side==='none'||e.type==='note')
@@ -1565,7 +1573,7 @@ function matchRow(row,pfx){
   const key=pfx+row.id;
   const cls=d.status==='live'?'live':d.status==='ft'?'ft':'';
   const st=d.status==='live'?'● Live':d.status==='ft'?'Full-time':'Upcoming';
-  const score=d.status==='up'?'vs':`${d.hs==null?0:d.hs} - ${d.as==null?0:d.as}`;
+  const score=d.status==='up'?'vs':`${esc(d.hs??0)} - ${esc(d.as??0)}`;
   return `<div class="match-item">
     <div class="match-simple" onclick="toggleMatchCard('${key}')">
       <div class="ms-top"><span class="ms-comp">${escAttr(d.comp||'Match')}</span>
@@ -1701,7 +1709,7 @@ function snapCardHTML(s){
     <div class="snap-media" onclick="openLightbox('${s.id}')" title="Open large">${media}${when}</div>
     ${featBtn}
     ${cap}
-    <button class="snap-del" onclick="deleteSnap('${s.id}','${escAttr(s.path||'')}')" title="Remove">🗑</button>
+    <button class="snap-del" onclick="deleteSnap('${s.id}',${jsArg(s.path)})" title="Remove">🗑</button>
   </div>`;
 }
 // ---- Lightbox: open a snap large (photos full-size, videos full-screen-able)
@@ -1790,7 +1798,7 @@ function renderHeroBg(){
   const bg=document.getElementById('mu-hero-bg');if(!bg)return;
   const imgs=heroImages();
   if(!imgs.length){bg.innerHTML='';stopHero();return;}  // no photos: club-colour background (CSS)
-  bg.innerHTML=imgs.map((u,i)=>`<div class="hero-slide${i===0?' on':''}" style="background-image:url(&quot;${String(u).replace(/"/g,'%22')}&quot;)"></div>`).join('');
+  bg.innerHTML=imgs.map((u,i)=>`<div class="hero-slide${i===0?' on':''}" style="background-image:url('${cssUrl(u)}')"></div>`).join('');
   heroIndex=0;stopHero();
   if(imgs.length>1)startHero();
 }
@@ -2160,19 +2168,19 @@ function renderHistory(){
     const d=new Date(h.completed_at).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
     const standings=(h.standings||[]).map((r,i)=>`<tr class="${i===0?'gold':''}">
       <td title="${esc(r.team)}"><button type="button" class="team-link hist-team" aria-expanded="false" onclick="toggleHistSquad(this)">${i===0?'🥇 ':''}${esc(r.team)}</button></td>
-      <td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
-      <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.gd>0?'+':''}${r.gd}</td>
-      <td style="font-weight:700">${r.pts}</td></tr>
+      <td>${esc(r.p)}</td><td>${esc(r.w)}</td><td>${esc(r.d)}</td><td>${esc(r.l)}</td>
+      <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.gd>0?'+':''}${esc(r.gd)}</td>
+      <td style="font-weight:700">${esc(r.pts)}</td></tr>
       <tr class="hist-squad" hidden><td colspan="7">${histSquadHTML(r.squad)}</td></tr>`).join('');
     const scorers=(h.top_scorers||[]).slice(0,3).map((s,i)=>`<div class="top-row">
       <div class="rank">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</div>
       <div class="player-info"><div class="player-name cap">${esc(s.name)}</div><div class="player-meta">${esc(s.team)}</div></div>
-      <div class="top-goals">${s.goals}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
+      <div class="top-goals">${esc(s.goals)}</div></div>`).join('')||'<div class="empty">No goals logged</div>';
     const fm=h.final_match;
     const fmScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">⚽ ${esc(n)}</div>`).join(''):'<div class="fm-scorer fm-none">No scorers</div>';
     const penScorers=(list)=>(list&&list.length)?list.map(n=>`<div class="fm-scorer cap">🥅 ${esc(n)}</div>`).join(''):'';
     const penBlock=(fm&&fm.pens)?`<div class="fm-pens">
-          <div class="fm-pens-hd">Penalties ${fm.pens.hs} – ${fm.pens.as}</div>
+          <div class="fm-pens-hd">Penalties ${esc(fm.pens.hs)} – ${esc(fm.pens.as)}</div>
           <div class="fm-row">
             <div class="fm-team"><div class="fm-scorers">${penScorers(fm.pens.home_scorers)}</div></div>
             <div class="fm-team fm-team-right"><div class="fm-scorers">${penScorers(fm.pens.away_scorers)}</div></div>
@@ -2185,7 +2193,7 @@ function renderHistory(){
             <div class="fm-name cap">${esc(fm.home)}</div>
             <div class="fm-scorers">${fmScorers(fm.home_scorers)}</div>
           </div>
-          <div class="fm-score">${fm.hs} <span>–</span> ${fm.as}</div>
+          <div class="fm-score">${esc(fm.hs)} <span>–</span> ${esc(fm.as)}</div>
           <div class="fm-team fm-team-right">
             <div class="fm-name cap">${esc(fm.away)}</div>
             <div class="fm-scorers">${fmScorers(fm.away_scorers)}</div>
@@ -2353,7 +2361,7 @@ function renderActivity(){
   const el=document.getElementById('d-activity');if(!el)return;
   const NAV=t=>`show('${t}',document.querySelector('.nav-btn[data-tab=&quot;${t}&quot;]'))`;
   const items=[];
-  (typeof extResults!=='undefined'?extResults:[]).forEach(r=>{const d=r.data||{};const sc=d.status==='up'?'vs':((d.hs==null?0:d.hs)+'\u2013'+(d.as==null?0:d.as));items.push({t:r.created_at,ic:'\u{1F19A}',cls:'match',html:`Match saved \u00b7 <b>${escAttr(d.home||'Home')} ${sc} ${escAttr(d.away||'Away')}</b>`,go:NAV('matches')});});
+  (typeof extResults!=='undefined'?extResults:[]).forEach(r=>{const d=r.data||{};const sc=d.status==='up'?'vs':esc((d.hs??0)+'\u2013'+(d.as??0));items.push({t:r.created_at,ic:'\u{1F19A}',cls:'match',html:`Match saved \u00b7 <b>${escAttr(d.home||'Home')} ${sc} ${escAttr(d.away||'Away')}</b>`,go:NAV('matches')});});
   (typeof snaps!=='undefined'?snaps:[]).forEach(s=>{items.push({t:s.created_at,ic:s.type==='video'?'\u{1F3AC}':'\u{1F4F8}',cls:'snap',html:`New ${s.type==='video'?'video':'photo'} added${s.caption?' \u00b7 <b>'+escAttr(s.caption)+'</b>':''}`,go:NAV('snaps')});});
   (typeof polls!=='undefined'?polls:[]).forEach(p=>{const tal=(typeof pollTally==='function')?pollTally(p.id):{total:0};items.push({t:p.created_at,ic:'\u{1F5F3}\uFE0F',cls:'rsvp',html:`RSVP \u00b7 <b>${escAttr(p.question)}</b> \u00b7 ${tal.total} going`,go:NAV('rsvp')});});
   items.sort((a,b)=>new Date(b.t||0)-new Date(a.t||0));
@@ -2387,6 +2395,7 @@ function subshow(id,btn){
   if(initSupabase()){
     applyAuthUI();
     await checkSession().catch(e=>console.error(e));
+    if(inviteCode()&&!isLoggedIn)openLogin();
     loadAll();
     trackVisit();
     if(new URLSearchParams(location.search).has('welcome'))showNewClubWelcome();

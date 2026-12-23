@@ -241,7 +241,7 @@ async function lpRenderMine(){
   const {data,error}=await supa.rpc('my_clubs');
   const mine=error?[]:(data||[]);
   el.innerHTML=mine.length?`<div class="lp-clubs">${mine.map(c=>lpClubRow(c,c.role)).join('')}</div>`
-    :`<p class="lp-muted">${hEsc(userEmail)} isn’t on a club’s team yet. If a club invited you, open its site and sign in there.</p><button class="lp-btn" onclick="openWizard()">Create your club</button>`;
+    :`<p class="lp-muted">${hEsc(userEmail)} isn’t on a club’s team yet. If a club invited you, open the invite link they sent you.</p><button class="lp-btn" onclick="openWizard()">Create your club</button>`;
 }
 async function lpSignIn(){
   const err=document.getElementById('lp-in-err');err.style.display='none';

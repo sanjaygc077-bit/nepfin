@@ -21,6 +21,8 @@ jobs:
         run: |
           node --check config.js
           node --check js/app.js
+          node --check js/club.js
+          node --check js/landing.js
           node --check js/randomizer.js
           node --check js/import.js
 

@@ -46,6 +46,7 @@ CORE=(
 POLICIES=(
   schema-lockdown.sql
   schema-multiclub.sql       # clubs, team roles & invites; every table gets club_id
+  schema-secure-team.sql     # invite links, team list, handing over a club
   schema-open-scores.sql     # optional per club: anyone can enter cup scores
   schema-no-truncate.sql     # visitors can't empty a table (keep last)
 )

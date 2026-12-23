@@ -372,68 +372,9 @@ create policy "snaps delete" on storage.objects for delete to authenticated
 drop function if exists is_club_editor();
 drop function if exists is_club_admin();
 
--- 6) Team: invites, roles, removal ---------------------------
--- Turn my pending invites into memberships (called by the app after sign-in).
-create or replace function accept_invites()
-returns int language plpgsql security definer set search_path = public, auth
-as $$
-declare v_email text; n int := 0; r record;
-begin
-  select lower(email) into v_email from auth.users
-  where id = auth.uid() and email_confirmed_at is not null;
-  if v_email is null then return 0; end if;
-  for r in select * from club_invites where email = v_email loop
-    insert into club_members (club_id, user_id, role, added_by)
-    values (r.club_id, auth.uid(), r.role, r.invited_by)
-    on conflict (club_id, user_id) do nothing;
-    delete from club_invites where club_id = r.club_id and email = r.email;
-    n := n + 1;
-  end loop;
-  return n;
-end;
-$$;
-
--- Team list for the current club (owner/admin only): members + pending invites.
-create or replace function club_team()
-returns table (kind text, user_id uuid, email text, role text, since timestamptz)
-language plpgsql stable security definer set search_path = public, auth
-as $$
-declare c uuid := request_club_id();
-begin
-  if not can_manage_club(c) then raise exception 'Only the club owner or an admin can see the team list'; end if;
-  return query
-    select 'member'::text, m.user_id, lower(u.email)::text, m.role, m.created_at
-      from club_members m join auth.users u on u.id = m.user_id
-     where m.club_id = c
-    union all
-    select 'invite'::text, null::uuid, i.email, i.role, i.created_at
-      from club_invites i where i.club_id = c
-    order by 1, 4, 3;
-end;
-$$;
-
-create or replace function invite_member(p_email text, p_role text)
-returns text language plpgsql security definer set search_path = public, auth
-as $$
-declare c uuid := request_club_id(); v_email text := lower(trim(p_email)); v_uid uuid;
-begin
-  if not can_manage_club(c) then raise exception 'Only the club owner or an admin can invite people'; end if;
-  if not club_is_writable(c) then raise exception 'This club is read-only'; end if;
-  if p_role not in ('admin','coach','player') then raise exception 'Role must be admin, coach or player'; end if;
-  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'That email address does not look right'; end if;
-  select id into v_uid from auth.users where lower(email) = v_email;
-  if v_uid is not null and exists (select 1 from club_members where club_id = c and user_id = v_uid) then
-    raise exception 'That person is already on the team — change their role instead';
-  end if;
-  if (select count(*) from club_invites where club_id = c) >= 200 then
-    raise exception 'Too many pending invites — cancel some first';
-  end if;
-  insert into club_invites (club_id, email, role, invited_by) values (c, v_email, p_role, auth.uid())
-  on conflict (club_id, email) do update set role = excluded.role, invited_by = excluded.invited_by, created_at = now();
-  return 'invited';
-end;
-$$;
-
+-- 6) Team: roles, removal --------------------------------------
+-- Inviting, accepting, the team list and handing over the club are in
+-- schema-secure-team.sql, which must run after this file.
 create or replace function cancel_invite(p_email text)
 returns void language plpgsql security definer set search_path = public
 as $$
@@ -475,21 +416,6 @@ begin
   elsif me = 'admin' and cur in ('coach','player') then null;
   else raise exception 'Only the owner can remove an admin'; end if;
   delete from club_members where club_id = c and user_id = p_user;
-end;
-$$;
-
-create or replace function transfer_ownership(p_user uuid)
-returns void language plpgsql security definer set search_path = public
-as $$
-declare c uuid := request_club_id();
-begin
-  if not (is_super_admin() or club_role(c) = 'owner') then raise exception 'Only the owner can hand over the club'; end if;
-  if not exists (select 1 from club_members where club_id = c and user_id = p_user) then
-    raise exception 'The new owner must already be on the team';
-  end if;
-  update club_members set role = 'admin' where club_id = c and role = 'owner';
-  update club_members set role = 'owner' where club_id = c and user_id = p_user;
-  update clubs set owner_id = p_user where id = c;
 end;
 $$;
 
@@ -600,20 +526,20 @@ $$;
 -- 8) Who may call what ---------------------------------------
 revoke all on function original_club_id(), request_club_id(), is_super_admin(), club_role(uuid),
   can_edit_club(uuid), can_manage_club(uuid), club_is_writable(uuid), my_club_role(), storage_club_id(text),
-  money_summary(), log_visit(text), visit_stats(), accept_invites(), club_team(), invite_member(text, text),
-  cancel_invite(text), set_member_role(uuid, text), remove_member(uuid), transfer_ownership(uuid),
+  money_summary(), log_visit(text), visit_stats(),
+  cancel_invite(text), set_member_role(uuid, text), remove_member(uuid),
   create_club(text, text), update_club_profile(jsonb), my_clubs(), platform_clubs(),
   platform_set_club_status(uuid, text, text) from public;
 
 grant execute on function original_club_id(), request_club_id(), is_super_admin(), club_role(uuid),
   can_edit_club(uuid), can_manage_club(uuid), club_is_writable(uuid), my_club_role(), storage_club_id(text),
   money_summary(), log_visit(text), visit_stats() to anon, authenticated;
-grant execute on function accept_invites(), club_team(), invite_member(text, text), cancel_invite(text),
-  set_member_role(uuid, text), remove_member(uuid), transfer_ownership(uuid), create_club(text, text),
+grant execute on function cancel_invite(text),
+  set_member_role(uuid, text), remove_member(uuid), create_club(text, text),
   update_club_profile(jsonb), my_clubs(), platform_clubs(), platform_set_club_status(uuid, text, text)
   to authenticated;
-revoke execute on function accept_invites(), club_team(), invite_member(text, text), cancel_invite(text),
-  set_member_role(uuid, text), remove_member(uuid), transfer_ownership(uuid), create_club(text, text),
+revoke execute on function cancel_invite(text),
+  set_member_role(uuid, text), remove_member(uuid), create_club(text, text),
   update_club_profile(jsonb), my_clubs(), platform_clubs(), platform_set_club_status(uuid, text, text)
   from anon;
 
