@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=27">
+<link rel="stylesheet" href="css/styles.css?v=28">
 <link rel="stylesheet" href="css/landing.css?v=2">
 <script>/* no ?club= → product page; hide the club home until we know */if(!/[?&]club=/.test(location.search))document.documentElement.classList.add('no-club');</script>
 </head>
@@ -491,6 +491,7 @@
     </div>
     <div class="card">
       <div class="card-hd">Transactions</div>
+      <div id="money-undo" class="undo-bar" style="display:none"><span></span><button onclick="undoDeletePayment()">Undo</button></div>
       <div id="money-list"><div class="skel-list"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
     </div>
   </div>
@@ -509,7 +510,7 @@
       <div class="card">
         <div class="card-hd">Number of teams</div>
         <div class="count-grid" id="t-count-grid"></div>
-        <div class="muted">Round robin: every team plays every other once. Changing this rebuilds all fixtures and clears scores. Squads stay with any captain whose name stays the same.</div>
+        <div class="muted">Round robin: every team plays every other once. Changing this rebuilds all fixtures and clears scores (you’ll be asked first). Squads stay with any captain whose name stays the same.</div>
       </div>
       <div class="card">
         <div class="card-hd">Team names (optional)</div>
@@ -588,6 +589,6 @@
 <script src="js/landing.js?v=3"></script>
 <script src="js/randomizer.js?v=3"></script>
 <script src="js/import.js?v=1"></script>
-<script src="js/app.js?v=21"></script>
+<script src="js/app.js?v=22"></script>
 </body>
 </html>

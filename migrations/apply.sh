@@ -30,6 +30,7 @@ fi
 CORE=(
   schema.sql                 # players, payments (base tables)
   schema-tournament.sql      # tournaments, matches, goals (internal Cup)
+  schema-penalties.sql       # matches.pens_* (shoot-outs)
   schema-squads.sql          # tournaments.squads (players in each cup team)
   schema-history.sql         # tournament_history
   schema-dashboard.sql       # club_settings (XI, events, socials)
@@ -48,6 +49,7 @@ POLICIES=(
   schema-multiclub.sql       # clubs, team roles & invites; every table gets club_id
   schema-secure-team.sql     # invite links, team list, handing over a club
   schema-open-scores.sql     # optional per club: anyone can enter cup scores
+  schema-keep-records.sql    # scores and payments can't vanish by accident
   schema-no-truncate.sql     # visitors can't empty a table (keep last)
 )
 

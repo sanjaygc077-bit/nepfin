@@ -179,7 +179,13 @@ async function addPlayer(){if(!requireEditor())return;
   document.getElementById('p-name').value='';document.getElementById('p-jersey').value='';
   loadAll();
 }
-async function deletePlayer(id){if(!requireEditor())return;if(!confirm('Remove this player?'))return;await supa.from('players').delete().eq('id',id);loadAll();}
+async function deletePlayer(id){if(!requireEditor())return;
+  const p=_players.find(x=>x.id===id);
+  if(!confirm('Remove '+(p?p.name:'this player')+' from the roster?\n\nAny payments they made stay in Money under their name.'))return;
+  const {error}=await supa.from('players').delete().eq('id',id);
+  if(error)alert('Could not remove the player.\n\n'+error.message);
+  loadAll();
+}
 async function updatePlayer(id,field,val){if(!requireEditor())return;
   if(field==='jersey_no'){val=(''+val).trim();val=val===''?null:(parseInt(val)||null);}
   else if(field==='team'||field==='position'){val=val===''?null:val;}
@@ -235,78 +241,107 @@ async function addExpense(){
   document.getElementById('e-amount').value='';document.getElementById('e-note').value='';
   loadAll();
 }
-async function deletePayment(id){if(!canEditMoney()){alert('You are not authorized to edit the Money section.');return;}await supa.from('payments').delete().eq('id',id);loadAll();}
+let _removedPayment=null; // the last one deleted, until the page is reloaded
+async function deletePayment(id){
+  if(!canEditMoney()){alert('You are not authorized to edit the Money section.');return;}
+  const p=_payments.find(x=>x.id===id);if(!p)return;
+  if(!confirm('Delete this transaction?\n\n'+paymentLabel(p)))return;
+  const {data,error}=await supa.from('payments').delete().eq('id',id).select();
+  if(error||!data.length){alert('Could not delete it.\n\n'+(error?error.message:'It may already be gone.'));loadAll();return;}
+  _removedPayment={row:data[0],label:paymentLabel(p)};
+  loadAll();
+}
+async function undoDeletePayment(){
+  if(!_removedPayment)return;
+  const {error}=await supa.from('payments').insert(_removedPayment.row);
+  if(error){alert('Could not bring it back.\n\n'+error.message);return;}
+  _removedPayment=null;
+  loadAll();
+}
 
+// Reads the cup. If any part can't be read this throws and leaves what is on
+// screen alone: an error must never look like "there are no matches", because
+// then the app would build new fixtures over the real ones.
+let _cupError=false;
 async function loadTournament(){
-  let {data}=await supa.from('tournaments').select('*').order('created_at',{ascending:false});
-  if(!data||!data.length){
-    tour=null;
-    if(canEdit()){const ins=await supa.from('tournaments').insert({name:clubShort(),num_teams:4,team_names:{}}).select().single();tour=ins.data;}
-    // Visitors can't create rows: show an empty cup instead of crashing the page.
-    if(!tour){tour={id:null,name:clubShort(),num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};return;}
-    data=[tour];
+  try{await readTournament();_cupError=false;}
+  catch(e){
+    _cupError=true;
+    if(!tour)showNoCup();
+    throw e;
   }
+}
+function showNoCup(){tour={id:null,name:clubShort(),num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};}
+async function readTournament(){
+  const read=async q=>{const {data,error}=await q;if(error)throw error;return data||[];};
+  const matchesOf=id=>read(supa.from('matches').select('*').eq('tournament_id',id).order('match_no'));
+  let cups=await read(supa.from('tournaments').select('*').order('created_at',{ascending:false}));
+  if(!cups.length&&canEdit())cups=await read(supa.from('tournaments').insert({name:clubShort(),num_teams:4,team_names:{}}).select());
+  // Visitors can't create rows: show an empty cup instead of crashing the page.
+  if(!cups.length){showNoCup();return;}
   // Pick the newest tournament, but if it has no fixtures fall back to one that
   // does. Duplicate/empty tournament rows can exist (e.g. a race on first load),
   // and loading the empty one leaves the Scores tab with no match/scorer controls.
-  tour=data[0];
-  let m=await supa.from('matches').select('*').eq('tournament_id',tour.id).order('match_no');
-  tMatches=m.data||[];
-  if(!tMatches.length){
-    for(const t of data){
-      if(t.id===tour.id)continue;
-      const r=await supa.from('matches').select('*').eq('tournament_id',t.id).order('match_no');
-      if(r.data&&r.data.length){tour=t;tMatches=r.data;break;}
-    }
+  let cup=cups[0],matches=[];
+  for(const t of cups){
+    matches=await matchesOf(t.id);
+    if(matches.length){cup=t;break;}
   }
-  if(!tMatches.length&&canEdit()){await buildFixtures(tour.num_teams);}
-  const g=await supa.from('goals').select('*');
-  tGoals=g.data||[];
+  if(!matches.length&&canEdit()){
+    const {error}=await supa.rpc('generate_fixtures',{p_cup:cup.id,p_pairs:roundRobin(cup.num_teams),p_results:0});
+    if(error)throw error;
+    matches=await matchesOf(cup.id);
+  }
+  const goals=await read(supa.from('goals').select('*'));
+  tour=cup;tMatches=matches;tGoals=goals;
   setupNum=tour.num_teams;setupNames=Object.assign({},tour.team_names||{});
 }
 
 function teamName(id){return (tour&&tour.team_names&&tour.team_names[id])?tour.team_names[id]:('Team '+id);}
 
-async function buildFixtures(n){
-  const arr=IDS.slice(0,n);
-  if(arr.length%2===1)arr.push(null);
-  const sz=arr.length,rounds=[],a=arr.slice();
+// Every pair of teams once, in playing order: [['A','D'],['B','C'],…]
+function roundRobin(n){
+  const a=IDS.slice(0,n),pairs=[];
+  if(a.length%2===1)a.push(null);
+  const sz=a.length;
   for(let r=0;r<sz-1;r++){
-    const round=[];
-    for(let i=0;i<sz/2;i++){const h=a[i],aw=a[sz-1-i];if(h!==null&&aw!==null)round.push([h,aw]);}
-    rounds.push(round);a.splice(1,0,a.pop());
+    for(let i=0;i<sz/2;i++){const h=a[i],aw=a[sz-1-i];if(h!==null&&aw!==null)pairs.push([h,aw]);}
+    a.splice(1,0,a.pop());
   }
-  await supa.from('matches').delete().eq('tournament_id',tour.id);
-  let no=0;const rows=[];
-  rounds.forEach(round=>round.forEach(p=>{no++;rows.push({tournament_id:tour.id,match_no:no,stage:'league',home_team:p[0],away_team:p[1]});}));
-  await supa.from('matches').insert(rows);
-  const m=await supa.from('matches').select('*').eq('tournament_id',tour.id).order('match_no');
-  tMatches=m.data||[];
+  return pairs;
+}
+// Anything typed into the match that new fixtures would erase.
+function hasResult(m){
+  return [m.home_goals,m.away_goals,m.pens_home,m.pens_away].some(v=>v!=null)
+    ||(m.pen_scorers||[]).length>0||tGoals.some(g=>g.match_id===m.id);
 }
 
 async function generateTournament(){if(!requireEditor())return;
+  if(!tour||!tour.id){alert('The cup hasn’t loaded, so nothing was changed. Reload the page and try again.');return;}
   const names={};
   for(let i=0;i<setupNum;i++){const id=IDS[i];if(setupNames[id]&&setupNames[id].trim())names[id]=setupNames[id].trim();}
+  const results=tMatches.filter(hasResult).length;
+  if(results&&!confirm('Erase the results of '+(results===1?'1 match':results+' matches')+'?\n\nNew fixtures start with no scores, goal scorers or penalties. This can’t be undone.\n\nTo keep the table and top scorers, tap Cancel and use “Finish & save to history” on the Table tab first.'))return;
   // Squads follow the captain's name, so a new line-up of teams never shows
   // the previous captain's players under someone else.
-  const squads=carrySquads(names,setupNum);
-  await supa.from('tournaments').update({num_teams:setupNum,team_names:names}).eq('id',tour.id);
-  tour.num_teams=setupNum;tour.team_names=names;
-  if(JSON.stringify(squads)!==JSON.stringify(tour.squads||{})){
-    const {error}=await supa.from('tournaments').update({squads}).eq('id',tour.id);
-    if(error)console.error(error);else tour.squads=squads;
-  }
-  if(tMatches.length)await supa.from('goals').delete().in('match_id',tMatches.map(m=>m.id));
-  await buildFixtures(setupNum);
-  tGoals=[];
+  const {error}=await supa.rpc('generate_fixtures',{p_cup:tour.id,p_pairs:roundRobin(setupNum),p_results:results,
+    p_num_teams:setupNum,p_names:names,p_squads:carrySquads(names,setupNum)});
+  if(error){alert('Could not generate fixtures.\n\n'+error.message);return;}
+  try{await loadTournament();}catch(e){console.error(e);alert('The new fixtures are saved, but the page could not load them. Reload the page.');return;}
   renderTournament();
   subshow('t-scores',document.querySelector('.subnav-btn[onclick*="t-scores"]'));
 }
 
+// Changing a match that no longer exists is not an error for the database, so
+// check that a row came back.
+async function updateMatch(id,fields){
+  const {data,error}=await supa.from('matches').update(fields).eq('id',id).select('id');
+  return {error:error||(data.length?null:{message:'The fixtures have changed. Reload the page.'})};
+}
 async function saveScore(matchId,side,val){if(!canScore()&&!requireEditor())return;
   const v=val.trim()===''?null:Math.max(0,parseInt(val)||0);
   const col=side==='h'?'home_goals':'away_goals';
-  const {error}=canEdit()?await supa.from('matches').update({[col]:v}).eq('id',matchId)
+  const {error}=canEdit()?await updateMatch(matchId,{[col]:v})
     :await supa.rpc('enter_score',{p_match:matchId,p_side:side,p_goals:v});
   if(error){alert('Could not save the score.\n\n'+(error.message||''));renderTournament();return;}
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
@@ -379,7 +414,8 @@ async function removeGoal(goalId){if(!requireEditor())return;
 async function savePenScore(matchId,side,val){if(!requireEditor())return;
   const v=val.trim()===''?null:Math.max(0,parseInt(val)||0);
   const col=side==='h'?'pens_home':'pens_away';
-  await supa.from('matches').update({[col]:v}).eq('id',matchId);
+  const {error}=await updateMatch(matchId,{[col]:v});
+  if(error){alert('Could not save the penalties.\n\n'+(error.message||''));renderTournament();return;}
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
   renderTable();
 }
@@ -784,15 +820,23 @@ function txnDateStr(p){
   if(isNaN(d))return '';
   return d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
 }
+// Who or what a transaction is for. A deleted player's name is kept with it.
+function paymentName(p){
+  return p.players?p.players.name:p.player_name||(Number(p.amount)<0?(p.note||'Club expense'):'(deleted)');
+}
+function paymentLabel(p){return paymentName(p)+' · '+(p.amount<0?'-':'')+'$'+Math.abs(p.amount).toFixed(2);}
 function renderMoney(players,payments){
+  const un=document.getElementById('money-undo');
+  un.style.display=_removedPayment?'flex':'none';
+  if(_removedPayment)un.querySelector('span').textContent='Deleted: '+_removedPayment.label;
   const ed=document.getElementById('e-date');if(ed&&!ed.value)ed.value=new Date().toISOString().slice(0,10);
   const el=document.getElementById('money-list');
   if(!payments.length){el.innerHTML='<div class="empty">No transactions yet</div>';return;}
   el.innerHTML=payments.map(p=>{
-    const isExpense=!p.players&&Number(p.amount)<0;
-    const nm=p.players?p.players.name:(isExpense?(p.note||'Club expense'):'(deleted)');
+    const isExpense=!p.players&&!p.player_name&&Number(p.amount)<0;
+    const nm=paymentName(p);
     const dstr=txnDateStr(p);
-    const baseMeta=p.players?(p.note||'—'):(isExpense?'Club expense':(p.note||'—'));
+    const baseMeta=isExpense?'Club expense':(p.note||'—')+(p.player_name&&!p.players?' · no longer on the roster':'');
     const meta=dstr?`${dstr} · ${baseMeta}`:baseMeta;
     const pill=isExpense?'<span class="pill pill-due">Expense</span>':`<span class="pill ${p.paid?'pill-paid':'pill-due'}">${p.paid?'Paid':'Owed'}</span>`;
     return `<div class="list-row"><div class="player-info"><div class="player-name">${esc(nm)}</div><div class="player-meta">${esc(meta)}</div></div>
@@ -1122,6 +1166,7 @@ function renderPenScorers(matchId){
 function renderMatches(){
   const el=document.getElementById('t-match-list');
   const league=tMatches.filter(isLeague);
+  if(!league.length&&_cupError){el.innerHTML='<div class="empty">Couldn’t load the cup. Check your connection and reload the page.</div>';return;}
   if(!league.length){el.innerHTML='<div class="empty">No fixtures — generate in Setup</div>';return;}
   el.innerHTML=league.map(m=>matchCardHTML(m,'Match '+m.match_no)).join('');
   league.forEach(m=>renderMatchGoals(m.id));
@@ -1339,7 +1384,7 @@ function mdRenderPreview(){
 
 async function mdRefresh(){
   if(!supa){mdRenderPreview();return;}
-  await loadTournament();
+  try{await loadTournament();}catch(e){console.error(e);}
   renderMatchday();
 }
 function mdStartPolling(){
@@ -1348,7 +1393,7 @@ function mdStartPolling(){
     if(!supa)return;
     const live=document.getElementById('t-live');
     if(!live||!live.classList.contains('on')){mdStopPolling();return;}
-    await loadTournament();
+    try{await loadTournament();}catch(e){console.error(e);}
     renderMatchday();
   },15000);
 }
