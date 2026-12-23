@@ -37,7 +37,7 @@ begin
   -- anon, no header = original club (old app keeps working)
   perform t_check('anon no header sees Nepcali players', t_run('anon',null,null,'select count(*) from players'), '42');
   perform t_check('anon sees no payment rows', t_run('anon',null,null,'select count(*) from payments'), '0');
-  perform t_check('anon money totals', t_run('anon',null,null,'select collected::text from money_summary()'), '1300%');
+  perform t_check('no public money totals', t_run('anon',null,null,'select * from money_summary()'), 'ERR%');
   perform t_check('anon settings id=1 still readable', t_run('anon',null,null,'select count(*) from club_settings where id=1'), '1');
   perform t_check('anon cannot insert player', t_run('anon',null,nep,'insert into players(name) values (''x'')'), 'ERR%');
   perform t_check('anon role is null', t_run('anon',null,nep,'select coalesce(my_club_role(),''none'')'), 'none');
@@ -64,8 +64,6 @@ begin
   perform t_check('B cannot move own row to Nepcali', t_run('authenticated',B,tfc,format('update players set club_id=%L',nep)), 'ERR%');
   perform t_check('B cannot read Nepcali payments', t_run('authenticated',B,nep,'select count(*) from payments'), '0');
   perform t_check('B adds own payment', t_run('authenticated',B,tfc,'insert into payments(amount,paid) values (10,true)'), 'rows=1');
-  perform t_check('Nepcali totals unchanged', t_run('anon',null,nep,'select collected::text from money_summary()'), '1300%');
-  perform t_check('Test FC totals', t_run('anon',null,tfc,'select collected::text from money_summary()'), '10%');
   perform t_check('B cannot see Nepcali team', t_run('authenticated',B,nep,'select count(*) from club_team()'), 'ERR%');
   perform t_check('B cannot edit Nepcali profile', t_run('authenticated',B,nep,'select update_club_profile(''{"name":"Hacked"}'')::text'), 'ERR%');
   perform t_check('B cannot write Nepcali settings', t_run('authenticated',B,nep,'update club_settings set data=''{}'''), 'rows=0');

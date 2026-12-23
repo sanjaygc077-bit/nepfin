@@ -50,6 +50,7 @@ POLICIES=(
   schema-secure-team.sql     # invite links, team list, handing over a club
   schema-open-scores.sql     # optional per club: anyone can enter cup scores
   schema-keep-records.sql    # scores and payments can't vanish by accident
+  schema-knockouts.sql       # the final, once the league is finished
   schema-no-truncate.sql     # visitors can't empty a table (keep last)
 )
 

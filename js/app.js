@@ -2,8 +2,7 @@ let supa=null,isSignup=false;
 const IDS=['A','B','C','D','E','F','G'];
 let tour=null,tMatches=[],tGoals=[],setupNum=4,setupNames={},tHistory=[];
 let _players=[],_payments=[],_editId=null;
-let _settings={},_settingsBackend='local';
-function settingsKey(){return 'club_settings_v1_'+((typeof CLUB!=='undefined'&&CLUB&&CLUB.slug)||'default');}
+let _settings={};
 // Each formation = a list of slots: [roleLabel, x%, y%] on the pitch (GK at bottom).
 // 11-a-side formations have 11 slots; 8-a-side formations have 8 slots.
 const FORMATIONS={
@@ -207,14 +206,8 @@ function cssUrl(u){return esc(String(u==null?'':u).replace(/["'()\\\s]/g,c=>'%'+
 function teamOpts(sel){return '<option value="">— team —</option>'+IDS.map(id=>`<option value="${id}" ${sel===id?'selected':''}>Team ${id}</option>`).join('');}
 function posOpts(sel){return '<option value="">— pos —</option>'+['GK','DEF','MID','FWD'].map(o=>`<option value="${o}" ${sel===o?'selected':''}>${o}</option>`).join('');}
 
-let _moneySummary=null;
 async function loadPayments(){
-  _moneySummary=null;
-  if(!canEditMoney()){
-    const r=await supa.rpc('money_summary');
-    if(!r.error&&r.data){const row=Array.isArray(r.data)?r.data[0]:r.data;if(row)_moneySummary=row;}
-    if(_moneySummary)return[];
-  }
+  if(!canEditMoney())return[]; // owners and admins only
   const {data,error}=await supa.from('payments').select('*, players(name, team)').order('created_at',{ascending:false});if(error){console.error(error);return[];}return data;}
 async function addPayment(){
   if(!canEditMoney()){alert('You are not authorized to edit the Money section.');return;}
@@ -332,6 +325,15 @@ async function generateTournament(){if(!requireEditor())return;
   subshow('t-scores',document.querySelector('.subnav-btn[onclick*="t-scores"]'));
 }
 
+// For writes that end in .select('id'): the rows that were changed, or null
+// after telling the person it did not work. A row the database didn't change
+// (already deleted, or no longer allowed) comes back empty without an error.
+async function saved(query,what){
+  const {data,error}=await query;
+  if(!error&&data&&data.length)return data;
+  alert('Could not '+what+'.\n\n'+(error?error.message:'It may already be gone. Reload the page.'));
+  return null;
+}
 // Changing a match that no longer exists is not an error for the database, so
 // check that a row came back.
 async function updateMatch(id,fields){
@@ -345,7 +347,9 @@ async function saveScore(matchId,side,val){if(!canScore()&&!requireEditor())retu
     :await supa.rpc('enter_score',{p_match:matchId,p_side:side,p_goals:v});
   if(error){alert('Could not save the score.\n\n'+(error.message||''));renderTournament();return;}
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
-  const changed=await ensureKnockouts();
+  let changed=false;
+  try{changed=await ensureKnockouts();}
+  catch(e){console.error(e);alert('The score is saved, but the final could not be set up.\n\nReload the page to try again.');}
   if(changed){renderTournament();}else{renderTable();updatePlayedBadge(matchId);}
 }
 // Scrolling the mouse wheel over a focused number box changes its value (and
@@ -361,52 +365,41 @@ async function setOpenScores(on){
 }
 async function addGoal(matchId){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);
-  const ins=await supa.from('goals').insert({match_id:matchId,team:m.home_team,scorer:''}).select().single();
-  if(ins.data){tGoals.push(ins.data);renderMatchGoals(matchId);}
+  const rows=await saved(supa.from('goals').insert({match_id:matchId,team:m.home_team,scorer:''}).select(),'add a scorer');
+  if(rows){tGoals.push(rows[0]);renderMatchGoals(matchId);}
 }
 
-// Once every league match is played, create the knockout fixtures (3rd-place
-// play-off + Final) seeded from the final table, so they can be scored like
-// any other match. While unplayed, knockout teams are kept in sync with the
-// standings; once a knockout match has a score its teams are left alone.
+// Once every league match is played, the database adds the knockout fixtures
+// (3rd-place play-off + Final) seeded from the table: see
+// migrations/schema-knockouts.sql. Returns true if the matches changed.
 let _koBusy=false;
 async function ensureKnockouts(){
-  if(!tour||!tour.id||_koBusy||!canEdit())return false;
+  if(!tour||!tour.id||_koBusy||!canScore())return false;
   const league=tMatches.filter(isLeague);
   if(!league.length||!league.every(isPlayed))return false;
-  const rows=computeStandings();
-  if(!(rows.length>=2&&rows[0].p>0))return false;
-  const want=[];
-  if(tour.num_teams>=4&&rows.length>=4)want.push({stage:'third',home:rows[2].id,away:rows[3].id});
-  want.push({stage:'final',home:rows[0].id,away:rows[1].id});
   _koBusy=true;
-  let changed=false;
   try{
-    let maxNo=Math.max(0,...tMatches.map(m=>m.match_no||0));
-    for(const w of want){
-      const ex=tMatches.find(m=>m.stage===w.stage);
-      if(ex){
-        if(!isPlayed(ex)&&(ex.home_team!==w.home||ex.away_team!==w.away)){
-          await supa.from('matches').update({home_team:w.home,away_team:w.away}).eq('id',ex.id);
-          ex.home_team=w.home;ex.away_team=w.away;changed=true;
-        }
-      }else{
-        maxNo++;
-        const ins=await supa.from('matches').insert({tournament_id:tour.id,match_no:maxNo,stage:w.stage,home_team:w.home,away_team:w.away}).select().single();
-        if(ins.data){tMatches.push(ins.data);changed=true;}
-      }
-    }
+    const r=await supa.rpc('seed_knockouts',{p_cup:tour.id});
+    if(r.error)throw r.error;
+    if(!r.data)return false;
+    const m=await supa.from('matches').select('*').eq('tournament_id',tour.id).order('match_no');
+    if(m.error)throw m.error;
+    tMatches=m.data;
+    return true;
   }finally{_koBusy=false;}
-  return changed;
 }
 async function setGoalField(goalId,field,val){if(!requireEditor())return;
-  const g=tGoals.find(x=>x.id===goalId);if(g){g[field]=val;}
-  await supa.from('goals').update({[field]:val}).eq('id',goalId);
+  const g=tGoals.find(x=>x.id===goalId);
+  const ok=await saved(supa.from('goals').update({[field]:val}).eq('id',goalId).select('id'),'save the scorer');
+  if(ok&&g)g[field]=val;
+  if(!ok&&g)renderMatchGoals(g.match_id);
   renderScorers();
 }
 async function removeGoal(goalId){if(!requireEditor())return;
-  await supa.from('goals').delete().eq('id',goalId);
-  tGoals=tGoals.filter(g=>g.id!==goalId);
+  if(!await saved(supa.from('goals').delete().eq('id',goalId).select('id'),'remove the scorer'))return;
+  const g=tGoals.find(x=>x.id===goalId);
+  tGoals=tGoals.filter(x=>x.id!==goalId);
+  if(g)renderMatchGoals(g.match_id);
   renderScorers();
 }
 
@@ -419,26 +412,18 @@ async function savePenScore(matchId,side,val){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
   renderTable();
 }
-async function addPenScorer(matchId){if(!requireEditor())return;
+// Change a match's penalty scorers; what is on screen changes once it is saved.
+async function editPens(matchId,change){if(!requireEditor())return;
   const m=tMatches.find(x=>x.id===matchId);if(!m)return;
-  if(!Array.isArray(m.pen_scorers))m.pen_scorers=[];
-  m.pen_scorers.push({team:m.home_team,scorer:''});
-  await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
+  const list=(m.pen_scorers||[]).map(p=>({...p}));
+  change(list,m);
+  const {error}=await updateMatch(matchId,{pen_scorers:list});
+  if(error)alert('Could not save the penalty scorers.\n\n'+(error.message||''));else m.pen_scorers=list;
   renderPenScorers(matchId);
 }
-async function setPenField(matchId,idx,field,val){if(!requireEditor())return;
-  const m=tMatches.find(x=>x.id===matchId);
-  if(!m||!Array.isArray(m.pen_scorers)||!m.pen_scorers[idx])return;
-  m.pen_scorers[idx][field]=val;
-  await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
-}
-async function removePenScorer(matchId,idx){if(!requireEditor())return;
-  const m=tMatches.find(x=>x.id===matchId);
-  if(!m||!Array.isArray(m.pen_scorers))return;
-  m.pen_scorers.splice(idx,1);
-  await supa.from('matches').update({pen_scorers:m.pen_scorers}).eq('id',matchId);
-  renderPenScorers(matchId);
-}
+function addPenScorer(matchId){return editPens(matchId,(l,m)=>l.push({team:m.home_team,scorer:''}));}
+function setPenField(matchId,idx,field,val){return editPens(matchId,l=>{if(l[idx])l[idx][field]=val;});}
+function removePenScorer(matchId,idx){return editPens(matchId,l=>l.splice(idx,1));}
 
 function teamBadge(t){return `<span class="badge">${esc(t||'?')}</span>`}
 
@@ -463,30 +448,71 @@ async function loadPrivate(){
 }
 
 // ---- Club settings (dashboard extras + starting XI) ----
-// Tries the public club_settings table; falls back to localStorage so
-// the features work even before migrations/schema-dashboard.sql is run.
+// Events, news, Starting XI, social links and the Live editor share one saved
+// document. _settings is what this page shows, _seen is the last version it
+// got from or gave to the database. The difference between them is what this
+// person changed, and only that is added to the newest saved version (merge.js),
+// so people editing at the same time don't undo each other's work.
+let _seen={},_settingsDirty=false,_settingsSaving=null;
+const copy=v=>JSON.parse(JSON.stringify(v));
 async function loadSettings(){
-  if(supa){
-    const {data,error}=await supa.from('club_settings').select('data').eq('club_id',CLUB.id).maybeSingle();
-    if(!error){
-      _settingsBackend='supabase';
-      if(data){_settings=data.data||{};}
-      else{_settings={};if(canEdit()){try{await supa.from('club_settings').insert({club_id:CLUB.id,data:{}});}catch(e){}}}
-      return;
-    }
-  }
-  _settingsBackend='local';
-  try{_settings=JSON.parse(localStorage.getItem(settingsKey())||'{}');}catch(e){_settings={};}
+  if(_settingsSaving)await _settingsSaving;
+  const {data,error}=await supa.from('club_settings').select('data').eq('club_id',CLUB.id).maybeSingle();
+  if(error){console.error(error);return;}
+  showSettings((data&&data.data)||{});
 }
-async function saveSettings(){
+function showSettings(saved){
+  _settings=copy(merge3(_seen,copy(_settings),saved));
+  _seen=copy(saved);
+}
+function saveSettings(){
   if(!canEdit())return;
-  if(_settingsBackend==='supabase'&&supa){
-    const {error}=await supa.from('club_settings').update({data:_settings,updated_at:new Date().toISOString()}).eq('club_id',CLUB.id);
-    if(error){try{localStorage.setItem(settingsKey(),JSON.stringify(_settings));}catch(e){}}
-  }else{
-    try{localStorage.setItem(settingsKey(),JSON.stringify(_settings));}catch(e){}
-  }
+  _settingsDirty=true;
+  if(!_settingsSaving)_settingsSaving=pushSettings().finally(()=>{_settingsSaving=null;});
 }
+async function pushSettings(){
+  let now=null,mine=null;
+  while(_settingsDirty){            // typing during a save goes into the next one
+    _settingsDirty=false;
+    mine=copy(_settings);
+    let error;
+    try{({now,error}=await storeSettings(mine));}catch(e){error=e;}
+    if(error){console.error(error);_settingsDirty=true;setUnsaved(true);return;}
+    _seen=mine;
+  }
+  setUnsaved(false);
+  // Show what others changed meanwhile, unless this person is typing.
+  const el=document.activeElement;
+  if(mgSame(now,mine)||(el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))return;
+  showSettings(now);
+  renderDashboardExtras();renderLineup();renderCustomMatch();
+}
+async function storeSettings(mine){
+  const table=()=>supa.from('club_settings');
+  for(let i=0;i<5;i++){
+    const r=await table().select('data,updated_at').eq('club_id',CLUB.id).maybeSingle();
+    if(r.error)return r;
+    if(!r.data){
+      const ins=await table().insert({club_id:CLUB.id,data:mine});
+      if(!ins.error)return {now:mine};
+      if(ins.error.code==='23505')continue; // someone else just made it
+      return ins;
+    }
+    const now=merge3(_seen,mine,r.data.data||{});
+    // Only if nobody saved since the line above; otherwise read again.
+    const up=await table().update({data:now,updated_at:new Date().toISOString()})
+      .eq('club_id',CLUB.id).eq('updated_at',r.data.updated_at).select('club_id');
+    if(up.error)return up;
+    if(up.data.length)return {now};
+  }
+  return {error:{message:'The settings could not be changed'}};
+}
+let _unsaved=false;
+function setUnsaved(on){
+  _unsaved=on;
+  document.getElementById('unsaved-bar').style.display=on?'flex':'none';
+}
+window.addEventListener('beforeunload',e=>{if(_unsaved)e.preventDefault();});
 
 function fmtDate(d){if(!d)return'';try{return new Date(d+'T00:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});}catch(e){return d;}}
 function firstName(n){return (n||'').trim().split(/\s+/)[0]||'';}
@@ -619,9 +645,12 @@ function renderEvents(){
 }
 
 // ---- Starting XI ----
-function getXI(){if(!_settings.starting_xi)_settings.starting_xi={formation:'4-3-3',picks:[]};return _settings.starting_xi;}
-function setFormation(f){if(!requireEditor())return;const xi=getXI();xi.formation=f;saveSettings();renderLineup();}
-function setPick(i,name){if(!requireEditor())return;const xi=getXI();if(!xi.picks)xi.picks=[];xi.picks[i]=name;saveSettings();renderLineup();}
+function getXI(){return {formation:'4-3-3',picks:[],..._settings.starting_xi};}
+// Saves only what was changed: a default that was never chosen must not win
+// over what someone else has just picked.
+function saveXI(part){_settings.starting_xi={..._settings.starting_xi,...part};saveSettings();renderLineup();}
+function setFormation(f){if(!requireEditor())return;saveXI({formation:f});}
+function setPick(i,name){if(!requireEditor())return;const picks=getXI().picks.slice();picks[i]=name;saveXI({picks});}
 function renderLineup(){
   const xi=getXI();
   if(!FORMATIONS[xi.formation])xi.formation='4-3-3';
@@ -849,7 +878,6 @@ function renderMoney(players,payments){
 function renderMoneyStats(players,payments){
   players=players||[];payments=payments||[];
   let collected=0,spent=0,owed=0;
-  if(_moneySummary&&!payments.length){collected=Number(_moneySummary.collected)||0;spent=Number(_moneySummary.spent)||0;owed=Number(_moneySummary.owed)||0;}
   payments.forEach(p=>{
     const a=Number(p.amount)||0;
     if(!p.paid){owed+=a;return;}
@@ -1341,7 +1369,7 @@ function mdNormFromTournament(m){
     homeBadge:(m.home_team||'?'),awayBadge:(m.away_team||'?'),hs:sc[0],as:sc[1],status:st,events:events,evHead:'⚽ Goals'};
 }
 function mdNormCustom(){
-  const c=_settings.custom_match||{};
+  const c=cmModel();
   const hs=(c.hs===''||c.hs==null)?0:(Number(c.hs)||0);
   const as=(c.as===''||c.as==null)?0:(Number(c.as)||0);
   return {comp:c.comp||clubName(),stage:c.stage||'',home:c.home||'Home',away:c.away||'Away',
@@ -1551,16 +1579,19 @@ function shareCustom(){mdExport(mdNormCustom(),true);}
 
 // ---- Custom / external matchday editor (main-page tab) ----
 function cmModel(){
-  if(!_settings.custom_match)_settings.custom_match={comp:clubName(),stage:'Friendly',home:'',away:'',hs:0,as:0,status:'up',events:[]};
-  if(!_settings.custom_match.events)_settings.custom_match.events=[];
-  return _settings.custom_match;
+  return {comp:clubName(),stage:'Friendly',home:'',away:'',hs:0,as:0,status:'up',events:[],...copy(_settings.custom_match||{})};
+}
+function cmEdit(change){if(!requireEditor())return false;
+  const was=cmModel(),c=cmModel();change(c);
+  const part={};Object.keys(c).forEach(k=>{if(!mgSame(c[k],was[k]))part[k]=c[k];}); // see saveXI
+  _settings.custom_match={..._settings.custom_match,...part};saveSettings();return true;
 }
 function cmRenderPreview(){const el=document.getElementById('cm-preview');if(el)el.innerHTML=mdPreviewHTML(mdNormCustom());renderLiveStrip();}
-function cmSet(f,v){if(!requireEditor())return;cmModel()[f]=v;saveSettings();cmRenderPreview();}
-function cmSetEvent(i,f,v){if(!requireEditor())return;const e=cmModel().events[i];if(!e)return;e[f]=v;saveSettings();cmRenderPreview();}
-function cmAddEvent(){if(!requireEditor())return;cmModel().events.push({side:'home',type:'goal',text:''});saveSettings();cmRenderEvents();cmRenderPreview();}
-function cmAddComment(){if(!requireEditor())return;cmModel().events.push({side:'none',type:'note',text:''});saveSettings();cmRenderEvents();cmRenderPreview();}
-function cmDelEvent(i){if(!requireEditor())return;cmModel().events.splice(i,1);saveSettings();cmRenderEvents();cmRenderPreview();}
+function cmSet(f,v){if(cmEdit(c=>{c[f]=v;}))cmRenderPreview();}
+function cmSetEvent(i,f,v){if(cmEdit(c=>{if(c.events[i])c.events[i][f]=v;}))cmRenderPreview();}
+function cmAddEvent(){if(cmEdit(c=>c.events.push({side:'home',type:'goal',text:''}))){cmRenderEvents();cmRenderPreview();}}
+function cmAddComment(){if(cmEdit(c=>c.events.push({side:'none',type:'note',text:''}))){cmRenderEvents();cmRenderPreview();}}
+function cmDelEvent(i){if(cmEdit(c=>c.events.splice(i,1))){cmRenderEvents();cmRenderPreview();}}
 function cmTypeOpts(sel){return [['goal','⚽ Goal'],['yellow','🟨 Yellow'],['red','🟥 Red'],['sub','🔁 Sub'],['note','💬 Comment']].map(o=>`<option value="${o[0]}" ${o[0]===sel?'selected':''}>${o[1]}</option>`).join('');}
 function cmSideOpts(sel){return [['home','Home'],['away','Away'],['none','—']].map(o=>`<option value="${o[0]}" ${o[0]===sel?'selected':''}>${o[1]}</option>`).join('');}
 function cmRenderEvents(){
@@ -1687,17 +1718,18 @@ function sameMatch(a,b){
          (Number(a.as)||0)===(Number(b.as)||0)&&(a.status||'')===(b.status||'');
 }
 async function saveResult(norm){
-  if(!supa){alert('Not connected to the database.');return;}
-  if(!norm||!(norm.home||'').trim()||!(norm.away||'').trim()){alert('Enter both team names first.');return;}
-  if(_savingResult)return;                                   // block accidental double-click
+  if(!supa){alert('Not connected to the database.');return false;}
+  if(!norm||!(norm.home||'').trim()||!(norm.away||'').trim()){alert('Enter both team names first.');return false;}
+  if(_savingResult)return false;                                   // block accidental double-click
   if(extResults.some(r=>sameMatch(r.data,norm))&&           // block obvious duplicates
-     !confirm('A match with the same teams, score & status is already saved.\n\nSave another copy anyway?'))return;
+     !confirm('A match with the same teams, score & status is already saved.\n\nSave another copy anyway?'))return false;
   _savingResult=true;
   const {error}=await supa.from('results').insert({data:norm});
   _savingResult=false;
-  if(error){alert('Could not save.\n\n'+(error.message||'')+'\n\nIf it mentions a missing table/column, run migrations/schema-results.sql in Supabase.');return;}
+  if(error){alert('Could not save.\n\n'+(error.message||'')+'\n\nIf it mentions a missing table/column, run migrations/schema-results.sql in Supabase.');return false;}
   await loadResults();
   alert('Saved to Matches — see it in the Matches tab and on the home page.');
+  return true;
 }
 function saveCustomToHistory(){if(!requireEditor())return;
   const c=cmModel();
@@ -1714,12 +1746,12 @@ async function createMatch(){if(!requireEditor())return;
     homeBadge:mdInitial(home||clubName()),awayBadge:mdInitial(away||'Away'),
     hs:parseInt(g('nm-hs').value)||0,as:parseInt(g('nm-as').value)||0,
     status:status,events:[],evHead:'📋 Events'};
-  await saveResult(norm);
+  if(!await saveResult(norm))return;
   ['nm-comp','nm-home','nm-away','nm-hs','nm-as'].forEach(id=>{const e=g(id);if(e)e.value='';});
 }
 async function deleteResult(id){if(!requireEditor())return;
   if(!confirm('Remove this match?'))return;
-  await supa.from('results').delete().eq('id',id);
+  await saved(supa.from('results').delete().eq('id',id).select('id'),'remove the match');
   loadResults();
 }
 
@@ -1938,8 +1970,8 @@ async function addSnapUrl(){if(!requireEditor())return;
 }
 async function deleteSnap(id,path){if(!requireEditor())return;
   if(!confirm('Remove this snap?'))return;
-  if(path)await supa.storage.from(SNAP_BUCKET).remove([path]);
-  await supa.from('snaps').delete().eq('id',id);
+  const gone=await saved(supa.from('snaps').delete().eq('id',id).select('id'),'remove the snap');
+  if(gone&&path)await supa.storage.from(SNAP_BUCKET).remove([path]);
   loadSnaps();
 }
 
@@ -2033,7 +2065,7 @@ async function createPoll(){if(!requireEditor())return;
 }
 async function deletePoll(id){if(!requireEditor())return;
   if(!confirm('Delete this poll and all its responses?'))return;
-  await supa.from('polls').delete().eq('id',id);
+  await saved(supa.from('polls').delete().eq('id',id).select('id'),'delete the poll');
   loadPolls();
 }
 let _rsvpGuests={};
@@ -2045,6 +2077,16 @@ async function rsvpVote(pollId,status){
   const name=document.getElementById('rsvp-name-'+pollId).value.trim();
   if(!name){alert('Type your name first');document.getElementById('rsvp-name-'+pollId).focus();return;}
   const guests=status==='going'?(_rsvpGuests[pollId]||0):0;
+  const was=pollTally(pollId).rs.find(r=>rsvpKey(r.name)===rsvpKey(name));
+  if(was){
+    let me='';try{me=localStorage.getItem('nc_rsvp_name')||'';}catch(e){}
+    const had=Number(was.guests)||0,said=was.status==='going'?'yes'+(had?' with +'+had:''):'no';
+    if(rsvpKey(me)!==rsvpKey(name)){
+      if(!confirm(was.name+' already answered '+said+'.\n\nIs that you? OK changes that answer. If you are someone else, tap Cancel and add your last name.'))return;
+    }else if(status==='going'&&had&&!guests){
+      if(!confirm('You answered yes with +'+had+' before.\n\nChange it to no guests?'))return;
+    }
+  }
   const {error}=await supa.from('poll_responses').insert({poll_id:pollId,name,status,guests});
   if(error){alert(error.message);return;}
   try{localStorage.setItem('nc_rsvp_name',name);}catch(e){}
@@ -2053,11 +2095,20 @@ async function rsvpVote(pollId,status){
 }
 async function deleteResponse(id){
   if(!requireEditor())return;
-  await supa.from('poll_responses').delete().eq('id',id);
+  const r=pollResponses.find(x=>x.id===id);if(!r)return;
+  if(!confirm('Remove '+r.name+'’s answer?'))return;
+  // Their earlier answers too, or the one before this would count again.
+  const ids=pollResponses.filter(x=>x.poll_id===r.poll_id&&rsvpKey(x.name)===rsvpKey(r.name)).map(x=>x.id);
+  await saved(supa.from('poll_responses').delete().in('id',ids).select('id'),'remove the answer');
   loadPolls();
 }
+// Answering again adds a new row (visitors can't change saved ones), so the
+// newest answer under a name is the one that counts.
+function rsvpKey(name){return String(name||'').trim().replace(/\s+/g,' ').toLowerCase();}
 function pollTally(pollId){
-  const rs=pollResponses.filter(r=>r.poll_id===pollId);
+  const newest=new Map(); // pollResponses is oldest first
+  pollResponses.filter(r=>r.poll_id===pollId).forEach(r=>newest.set(rsvpKey(r.name),r));
+  const rs=[...newest.values()];
   const going=rs.filter(r=>r.status==='going');
   const members=going.length;
   const guests=going.reduce((s,r)=>s+(Number(r.guests)||0),0);

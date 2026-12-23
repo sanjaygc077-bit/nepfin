@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=28">
+<link rel="stylesheet" href="css/styles.css?v=29">
 <link rel="stylesheet" href="css/landing.css?v=2">
 <script>/* no ?club= → product page; hide the club home until we know */if(!/[?&]club=/.test(location.search))document.documentElement.classList.add('no-club');</script>
 </head>
@@ -356,7 +356,7 @@
     <div class="kpi-grid">
       <div class="kpi" onclick="show('roster',document.querySelector('.nav-btn[data-tab=&quot;roster&quot;]'))"><div class="kpi-val" id="k-players">0</div><div class="kpi-lbl">Players</div></div>
       <div class="kpi" onclick="show('roster',document.querySelector('.nav-btn[data-tab=&quot;roster&quot;]'))"><div class="kpi-val" id="k-teams">0</div><div class="kpi-lbl">Teams</div></div>
-      <div class="kpi" onclick="gatedShow('money',document.querySelector('.nav-btn[data-tab=&quot;money&quot;]'))"><div class="kpi-val pos" id="d-balance">$0</div><div class="kpi-lbl">Balance</div></div>
+      <div class="kpi manage-only" onclick="gatedShow('money',document.querySelector('.nav-btn[data-tab=&quot;money&quot;]'))"><div class="kpi-val pos" id="d-balance">$0</div><div class="kpi-lbl">Balance</div></div>
       <div class="kpi" onclick="document.getElementById('ev-list').scrollIntoView({behavior:'smooth',block:'center'})"><div class="kpi-val" id="k-events">0</div><div class="kpi-lbl">Upcoming</div></div>
     </div>
 
@@ -384,7 +384,7 @@
         <div class="card-hd">🗳️ RSVP turnout</div>
         <div id="d-rsvp"><div class="empty">No polls yet</div></div>
       </div>
-      <div class="card">
+      <div class="card manage-only">
         <div class="card-hd">💰 Money</div>
         <div class="stat-grid" style="grid-template-columns:1fr 1fr">
           <div class="stat"><div class="stat-val pos" id="d-collected">$0</div><div class="stat-lbl">Collected</div></div>
@@ -584,11 +584,13 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<div id="unsaved-bar" role="alert" style="display:none"><span>Your last change isn’t saved. Check your connection.</span><button onclick="saveSettings()">Try again</button></div>
 <script src="config.js?v=4"></script>
 <script src="js/club.js?v=4"></script>
 <script src="js/landing.js?v=3"></script>
 <script src="js/randomizer.js?v=3"></script>
 <script src="js/import.js?v=1"></script>
-<script src="js/app.js?v=22"></script>
+<script src="js/merge.js?v=1"></script>
+<script src="js/app.js?v=23"></script>
 </body>
 </html>

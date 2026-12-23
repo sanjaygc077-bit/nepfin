@@ -279,7 +279,7 @@ create policy "editors update" on poll_responses for update to authenticated
 create policy "editors delete" on poll_responses for delete to authenticated
   using (club_id = request_club_id() and can_edit_club(club_id) and club_is_writable(club_id));
 
--- Money: owner/admin of that club only. Everyone sees that club's totals.
+-- Money: owner/admin of that club only.
 alter table payments enable row level security;
 create policy "admins read payments" on payments for select to authenticated
   using (club_id = request_club_id() and can_manage_club(club_id));
@@ -294,16 +294,9 @@ create policy "admins delete payments" on payments for delete to authenticated
 -- visitors: no direct access (only log_visit / visit_stats).
 alter table visitors enable row level security;
 
-create or replace function money_summary()
-returns table (collected numeric, spent numeric, owed numeric)
-language sql stable security definer set search_path = public
-as $$
-  select
-    coalesce(sum(amount) filter (where paid and amount >= 0), 0),
-    coalesce(sum(-amount) filter (where paid and amount < 0), 0),
-    coalesce(sum(amount) filter (where not coalesce(paid, false)), 0)
-  from payments where club_id = request_club_id();
-$$;
+-- Club totals used to be public. Only owners and admins may see them, and they
+-- can read the payments themselves.
+drop function if exists money_summary();
 
 create or replace function log_visit(p_hash text)
 returns int language plpgsql security definer set search_path = public
@@ -526,14 +519,14 @@ $$;
 -- 8) Who may call what ---------------------------------------
 revoke all on function original_club_id(), request_club_id(), is_super_admin(), club_role(uuid),
   can_edit_club(uuid), can_manage_club(uuid), club_is_writable(uuid), my_club_role(), storage_club_id(text),
-  money_summary(), log_visit(text), visit_stats(),
+  log_visit(text), visit_stats(),
   cancel_invite(text), set_member_role(uuid, text), remove_member(uuid),
   create_club(text, text), update_club_profile(jsonb), my_clubs(), platform_clubs(),
   platform_set_club_status(uuid, text, text) from public;
 
 grant execute on function original_club_id(), request_club_id(), is_super_admin(), club_role(uuid),
   can_edit_club(uuid), can_manage_club(uuid), club_is_writable(uuid), my_club_role(), storage_club_id(text),
-  money_summary(), log_visit(text), visit_stats() to anon, authenticated;
+  log_visit(text), visit_stats() to anon, authenticated;
 grant execute on function cancel_invite(text),
   set_member_role(uuid, text), remove_member(uuid), create_club(text, text),
   update_club_profile(jsonb), my_clubs(), platform_clubs(), platform_set_club_status(uuid, text, text)
