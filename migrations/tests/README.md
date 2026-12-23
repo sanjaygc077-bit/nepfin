@@ -14,6 +14,8 @@ psql -d t -f ../schema-open-scores.sql
 psql -d t -f open-scores-test.sql
 psql -d t -f ../schema-keep-records.sql
 psql -d t -f keep-records-test.sql
+psql -d t -f ../schema-knockouts.sql
+psql -d t -f knockouts-test.sql
 psql -d t -f ../schema-no-truncate.sql
 psql -d t -f no-visitor-deletes-test.sql
 ```
