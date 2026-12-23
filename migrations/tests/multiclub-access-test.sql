@@ -83,12 +83,16 @@ begin
   perform t_check('B cannot list clubs', t_run('authenticated',B,null,'select count(*) from platform_clubs()'), 'ERR%');
 
   -- team: invites + roles in Nepcali
-  perform t_check('S invites C as coach', t_run('authenticated',S,nep,'select invite_member(''C@X.com'',''coach'')'), 'invited');
-  perform t_check('S invites D as admin', t_run('authenticated',S,nep,'select invite_member(''d@x.com'',''admin'')'), 'invited');
+  perform t_check('S invites C as coach', t_run('authenticated',S,nep,'select invite_member(''C@X.com'',''coach'')'), repeat('_',32));
+  perform t_check('S invites D as admin', t_run('authenticated',S,nep,'select invite_member(''d@x.com'',''admin'')'), repeat('_',32));
   perform t_check('cannot invite as owner', t_run('authenticated',S,nep,'select invite_member(''z@x.com'',''owner'')'), 'ERR%');
   perform t_check('C before accepting: no role', t_run('authenticated',C,nep,'select coalesce(my_club_role(),''none'')'), 'none');
-  perform t_check('C accepts', t_run('authenticated',C,nep,'select accept_invites()::text'), '1');
-  perform t_check('D accepts', t_run('authenticated',D,nep,'select accept_invites()::text'), '1');
+  perform t_check('C without the link gets nothing', t_run('authenticated',C,nep,'select accept_invite(''guess'')'), 'ERR%');
+  perform t_check('null code gets nothing', t_run('authenticated',C,nep,'select accept_invite(null)'), 'ERR%');
+  perform t_check('B cannot use C''s link', t_run('authenticated',B,nep,format('select accept_invite(%L)',(select code from club_invites where email='c@x.com'))), 'ERR%');
+  perform t_check('C cannot read invite codes', t_run('authenticated',C,nep,'select count(*) from club_invites'), '0');
+  perform t_check('C accepts', t_run('authenticated',C,nep,format('select accept_invite(%L)',(select code from club_invites where email='c@x.com'))), '%');
+  perform t_check('D accepts', t_run('authenticated',D,nep,format('select accept_invite(%L)',(select code from club_invites where email='d@x.com'))), '%');
   perform t_check('C is coach', t_run('authenticated',C,nep,'select my_club_role()'), 'coach');
   perform t_check('coach adds player', t_run('authenticated',C,nep,'insert into players(name) values (''C1'')'), 'rows=1');
   perform t_check('coach cannot read payments', t_run('authenticated',C,nep,'select count(*) from payments'), '0');
@@ -96,8 +100,8 @@ begin
   perform t_check('coach cannot see team', t_run('authenticated',C,nep,'select count(*) from club_team()'), 'ERR%');
   perform t_check('coach cannot invite', t_run('authenticated',C,nep,'select invite_member(''q@x.com'',''coach'')'), 'ERR%');
   perform t_check('admin D reads payments', t_run('authenticated',D,nep,'select count(*) from payments'), '32');
-  perform t_check('admin D invites admin E', t_run('authenticated',D,nep,'select invite_member(''e@x.com'',''admin'')'), 'invited');
-  perform t_check('E accepts', t_run('authenticated',E,nep,'select accept_invites()::text'), '1');
+  perform t_check('admin D invites admin E', t_run('authenticated',D,nep,'select invite_member(''e@x.com'',''admin'')'), repeat('_',32));
+  perform t_check('E accepts', t_run('authenticated',E,nep,format('select accept_invite(%L)',(select code from club_invites where email='e@x.com'))), '%');
   perform t_check('team list has 4 members', t_run('authenticated',D,nep,'select count(*) from club_team() where kind=''member'''), '4');
   perform t_check('admin D cannot remove admin E', t_run('authenticated',D,nep,format('select remove_member(%L)::text',E)), 'ERR%owner%');
   perform t_check('admin D cannot demote admin E', t_run('authenticated',D,nep,format('select set_member_role(%L,''coach'')::text',E)), 'ERR%');
@@ -108,9 +112,14 @@ begin
   perform t_check('owner removes admin E', t_run('authenticated',S,nep,format('select remove_member(%L)::text',E)), '');
   perform t_check('E no longer edits', t_run('authenticated',E,nep,'insert into players(name) values (''E1'')'), 'ERR%');
   perform t_check('owner cannot be removed even by self', t_run('authenticated',S,nep,format('select remove_member(%L)::text',S)), 'ERR%');
+  perform t_check('someone not on the team cannot hand over the club', t_run('authenticated',B,nep,format('select transfer_ownership(%L)::text',D)), 'ERR%Only the owner%');
+  perform t_check('Nepcali still belongs to S', (select user_id::text from club_members where club_id=nep and role='owner'), S);
   perform t_check('admin D cannot transfer ownership', t_run('authenticated',D,nep,format('select transfer_ownership(%L)::text',D)), 'ERR%');
+  perform t_check('owner hands over to D', t_run('authenticated',S,nep,format('select transfer_ownership(%L)::text',D)), '');
+  perform t_check('D is owner', t_run('authenticated',D,nep,'select my_club_role()'), 'owner');
+  perform t_check('D hands it back', t_run('authenticated',D,nep,format('select transfer_ownership(%L)::text',S)), '');
   perform t_check('D admin of Nepcali cannot touch Test FC', t_run('authenticated',D,tfc,'insert into players(name) values (''x'')'), 'ERR%');
-  perform t_check('invite then cancel', t_run('authenticated',S,nep,'select invite_member(''z@x.com'',''player'')'), 'invited');
+  perform t_check('invite then cancel', t_run('authenticated',S,nep,'select invite_member(''z@x.com'',''player'')'), repeat('_',32));
   perform t_check('cancel invite', t_run('authenticated',S,nep,'select cancel_invite(''z@x.com'')::text'), '');
 
   -- profile

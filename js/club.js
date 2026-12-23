@@ -40,6 +40,9 @@ function productUrl(params){
   else base=location.origin+location.pathname;
   return params?base+'?'+params:base;
 }
+// The secret in a personal invite link (?club=…&invite=…).
+function inviteCode(){return new URLSearchParams(location.search).get('invite')||'';}
+function forgetInvite(){const u=new URL(location.href);u.searchParams.delete('invite');history.replaceState(null,'',u.toString());}
 // Add ?key=value to an address.
 function withParam(url,k,v){const u=new URL(url);u.searchParams.set(k,v);return u.toString();}
 // The last club opened on this device, so the bare address can send people back to it.
@@ -200,10 +203,11 @@ function teamCardHtml(){
     const me=m.email&&userEmail&&m.email===userEmail.toLowerCase();
     return `<div class="team-row"><div class="team-who"><b>${hEsc(m.email)}</b>${me?' <span class="muted">(you)</span>':''}</div>
       <div class="team-role">${canChange(m)?roleSel(m):`<span class="role-pill">${hEsc(ROLE_LABEL[m.role]||m.role)}</span>`}</div>
-      <div class="team-act">${canChange(m)?`<button class="btn light sm" onclick="removeMember('${m.user_id}','${hEsc(m.email)}')">Remove</button>`:''}</div></div>`;}).join('');
+      <div class="team-act">${canChange(m)?`<button class="btn light sm" onclick="removeMember('${m.user_id}',${jsArg(m.email)})">Remove</button>`:''}</div></div>`;}).join('');
   const inv=invites.map(i=>`<div class="team-row pending"><div class="team-who">${hEsc(i.email)} <span class="muted">· invited</span></div>
       <div class="team-role"><span class="role-pill">${hEsc(ROLE_LABEL[i.role]||i.role)}</span></div>
-      <div class="team-act"><button class="btn light sm" onclick="cancelInvite('${hEsc(i.email)}')">Cancel</button></div></div>`).join('');
+      <div class="team-act"><button class="btn light sm" onclick="showInvite(${jsArg(i.email)})">Invite message</button>
+        <button class="btn light sm" onclick="cancelInvite(${jsArg(i.email)})">Cancel</button></div></div>`).join('');
   return `<div class="card">
     <div class="card-hd">👥 Team</div>
     <div class="muted" style="margin-bottom:12px">People who can help run ${hEsc(clubName())}. Everyone else can still view the site and RSVP.</div>
@@ -215,7 +219,7 @@ function teamCardHtml(){
         <option value="coach">Coach</option><option value="admin">Admin</option><option value="player">Player</option></select></div>
     </div>
     <div class="muted" id="inv-help" style="font-size:12px;margin:-4px 0 10px">${ROLE_HELP.coach}</div>
-    <button class="btn" onclick="sendInvite()">Add to team</button>
+    <button class="btn" onclick="sendInvite()">Invite</button>
     <div class="err" id="inv-err"></div>
     <div class="invite-share" id="inv-share" style="display:none"></div>
   </div>`;
@@ -228,13 +232,19 @@ async function sendInvite(){
   const {error}=await supa.rpc('invite_member',{p_email:email,p_role:role});
   if(error){err.textContent=error.message;err.style.display='block';return;}
   await renderTeam();
+  showInvite(email);
+}
+// The invite only works through this link, signed in with the invited email.
+function showInvite(email){
+  const inv=_team.find(m=>m.kind==='invite'&&m.email===email);if(!inv)return;
   const share=document.getElementById('inv-share');
-  const url=clubUrl(CLUB.slug);
-  const msg=`You've been added to ${clubName()} as ${ROLE_LABEL[role].toLowerCase()}. Open ${url} , tap Sign in, and create an account (or sign in) with ${email}.`;
+  const url=withParam(clubUrl(CLUB.slug),'invite',inv.code);
+  const msg=`You're invited to ${clubName()} as ${ROLE_LABEL[inv.role].toLowerCase()}. Open your personal link: ${url} and create an account (or sign in) with ${email}. Please don't forward it.`;
   share.style.display='block';
-  share.innerHTML=`<div class="muted" style="margin-bottom:6px"><b>${hEsc(email)}</b> is added. Send them this message (WhatsApp, Viber, text…):</div>
+  share.innerHTML=`<div class="muted" style="margin-bottom:6px"><b>${hEsc(email)}</b> is invited. They can only join with this personal link, so send them this message (WhatsApp, Viber, text…):</div>
     <textarea readonly rows="3" id="inv-msg">${hEsc(msg)}</textarea>
     <button class="btn light sm" onclick="copyInvite()">Copy message</button>`;
+  share.scrollIntoView({block:'nearest'});
 }
 function copyInvite(){const t=document.getElementById('inv-msg');t.select();try{navigator.clipboard.writeText(t.value);}catch(e){document.execCommand('copy');}}
 async function cancelInvite(email){

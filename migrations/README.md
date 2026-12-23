@@ -41,6 +41,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 |------|--------|
 | `schema-lockdown.sql` | Anyone can **view**. Only people in the `club_admins` table can **change** anything (`coach` = everything except Money, `admin` = everything). Payment rows are admin-only; the public dashboard gets totals from `money_summary()`. Anyone can still add an RSVP answer, but can't change or delete one. Also locks photo uploads in the `snaps` bucket to admins/coaches. |
 | `schema-multiclub.sql` | Turns the site into a multi-club service. Adds `clubs` (name, address, colours, crest, banner, hero words, sponsors), `club_members` (owner / admin / coach / player), `club_invites` and `platform_admins`. Every table gets a `club_id`; existing rows become the first club (Nepcali FC). The app sends an `x-club-id` header and the database only shows and changes that club's rows. Run after `schema-lockdown.sql`. |
+| `schema-secure-team.sql` | Invites that only work through the personal link the inviter sends, the team list, and handing over a club (owner only). Run right after `schema-multiclub.sql`. |
 | `schema-open-scores.sql` | Adds `clubs.open_scores` (off by default). When an owner or admin switches it on in Cup > Setup, anyone can enter scores for the current cup through `enter_score()`; everything else stays editor-only. |
 | `schema-no-truncate.sql` | Removes the default permission to empty whole tables from visitors and signed-in users. Run last. |
 
@@ -54,7 +55,8 @@ any "anyone can edit" rules, so re-running one of them can't reopen the site.
 
 Use the **Team & club** page inside the app (owner and admins see it in the menu):
 type their email, pick Admin, Coach or Player, and send them the message it shows.
-They sign in or create an account with that email and get access straight away.
+The message holds a personal link. They open it and sign in or create an account with that email;
+the email alone, without the link, gives no access.
 
 - Owner: everything, removes admins, hands over the club
 - Admin: everything incl. Money and club details; can invite admins
