@@ -25,6 +25,9 @@ begin
   perform t_check('visitor cannot rebuild', t_run('anon',null,nep,format(q,9)), 'ERR%');
   perform t_check('stranger cannot rebuild', t_run('authenticated',s::text,nep,format(q,9)), 'ERR%');
 
+  perform t_check('21 teams refused', t_run('authenticated',u::text,nep,format('select generate_fixtures(%L,''[["A","B"]]'',0,21)',cup)), 'ERR%up to 20 teams%');
+  perform t_check('no fixtures refused', t_run('authenticated',u::text,nep,format('select generate_fixtures(%L,''[]'',0,4)',cup)), 'ERR%no fixtures%');
+
   select id into m from matches where tournament_id=cup and match_no=1;
   update matches set home_goals=2, away_goals=1 where id=m;
   perform t_check('result not agreed: refused', t_run('authenticated',u::text,nep,format(q,0)), 'ERR%1 match with a result%');

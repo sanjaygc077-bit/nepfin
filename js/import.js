@@ -519,7 +519,7 @@ function riReviewHTML(){
     ${_ri.numbered?`<label class="ri-check"><input type="checkbox" ${_ri.useNumbers?'checked':''} onchange="riNumbers(this.checked)"> The numbers 1, 2, 3… in the list are jersey numbers</label>`:''}
     <div class="ri-tools"><span id="ri-count" role="status"></span>
       <button type="button" onclick="riAll(true)">Tick all new</button><button type="button" onclick="riAll(false)">Untick all</button>
-      <select aria-label="Team for everyone" onchange="riTeamAll(this.value)"><option value="" selected disabled>Team for all</option><option value="">No team</option>${IDS.map(t=>`<option value="${t}">Team ${t}</option>`).join('')}</select></div>
+      <select aria-label="Team for everyone" onchange="riTeamAll(this.value)"><option value="" selected disabled>Team for all</option><option value="">No team</option>${ROSTER_TEAMS.map(t=>`<option value="${t}">Team ${t}</option>`).join('')}</select></div>
     <div class="ri-list">${_ri.list.map((p,i)=>`<div class="ri-row" id="ri-${i}">
       <input type="checkbox" aria-label="Add ${esc(p.name)}" onchange="riEdit(${i},'on',this.checked)">
       <input type="text" class="ri-name" aria-label="Name" maxlength="60" value="${esc(p.name)}" oninput="riEdit(${i},'name',this.value)">

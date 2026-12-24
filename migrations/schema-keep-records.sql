@@ -63,20 +63,27 @@ create unique index if not exists matches_cup_no_idx on matches (tournament_id, 
 -- p_pairs:   [["A","D"],["B","C"],…] in playing order.
 -- p_results: how many matches with a result the person agreed to erase.
 -- p_num_teams / p_names / p_squads: null leaves them as they are.
+-- p_format:  see schema-tournament.sql. Left out with a new number of teams, it is
+--            everyone plays everyone. A straight knockout has no pairs.
 -- Runs with the caller's own rights, so the tables' rules still apply.
+drop function if exists generate_fixtures(uuid, jsonb, int, int, jsonb, jsonb);  -- before p_format
 create or replace function generate_fixtures(p_cup uuid, p_pairs jsonb, p_results int,
-  p_num_teams int default null, p_names jsonb default null, p_squads jsonb default null)
+  p_num_teams int default null, p_names jsonb default null, p_squads jsonb default null,
+  p_format jsonb default null)
 returns void language plpgsql set search_path = public
 as $$
-declare n int;
+declare n int; cup tournaments;
 begin
-  if jsonb_typeof(p_pairs) is distinct from 'array' or jsonb_array_length(p_pairs) = 0 then
+  update tournaments set num_teams = coalesce(p_num_teams, num_teams),
+    team_names = coalesce(p_names, team_names), squads = coalesce(p_squads, squads),
+    format = coalesce(p_format, case when p_num_teams is null then format else '{}' end)
+  where id = p_cup returning * into cup;
+  if not found then raise exception 'Only a coach or admin can change the fixtures'; end if;
+  if cup.num_teams not between 2 and 20 then raise exception 'A cup can have up to 20 teams'; end if;
+  if jsonb_typeof(p_pairs) is distinct from 'array'
+     or (jsonb_array_length(p_pairs) = 0 and cup.format->>'type' is distinct from 'knockout') then
     raise exception 'There are no fixtures to save';
   end if;
-  update tournaments set num_teams = coalesce(p_num_teams, num_teams),
-    team_names = coalesce(p_names, team_names), squads = coalesce(p_squads, squads)
-  where id = p_cup;
-  if not found then raise exception 'Only a coach or admin can change the fixtures'; end if;
   -- Locked, so a score saved at this moment is either counted or refused.
   perform 1 from matches where tournament_id = p_cup for update;
   select count(*) into n from matches m where m.tournament_id = p_cup and match_has_result(m);
@@ -90,9 +97,11 @@ begin
   insert into matches (tournament_id, match_no, stage, home_team, away_team)
   select p_cup, x.no, 'league', x.pair->>0, x.pair->>1
   from jsonb_array_elements(p_pairs) with ordinality as x(pair, no);
+  -- A straight knockout starts with its first round (schema-knockouts.sql).
+  if cup.format->>'type' = 'knockout' then perform seed_knockouts(p_cup); end if;
 end;
 $$;
 
 revoke all on function keep_player_payments(), guard_match_results() from public, anon, authenticated;
-revoke all on function generate_fixtures(uuid, jsonb, int, int, jsonb, jsonb) from public, anon;
-grant execute on function generate_fixtures(uuid, jsonb, int, int, jsonb, jsonb) to authenticated;
+revoke all on function generate_fixtures(uuid, jsonb, int, int, jsonb, jsonb, jsonb) from public, anon;
+grant execute on function generate_fixtures(uuid, jsonb, int, int, jsonb, jsonb, jsonb) to authenticated;
