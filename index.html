@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css?v=29">
+<link rel="stylesheet" href="css/styles.css?v=30">
 <link rel="stylesheet" href="css/landing.css?v=2">
 <script>/* no ?club= → product page; hide the club home until we know */if(!/[?&]club=/.test(location.search))document.documentElement.classList.add('no-club');</script>
 </head>
@@ -510,11 +510,23 @@
       <div class="card">
         <div class="card-hd">Number of teams</div>
         <div class="count-grid" id="t-count-grid"></div>
-        <div class="muted">Round robin: every team plays every other once. Changing this rebuilds all fixtures and clears scores (you’ll be asked first). Squads stay with any captain whose name stays the same.</div>
+        <div class="muted">Changing this rebuilds all fixtures and clears scores (you’ll be asked first). Squads stay with any captain whose name stays the same.</div>
       </div>
       <div class="card">
-        <div class="card-hd">Team names (optional)</div>
+        <div class="card-hd">Format</div>
+        <div class="format-grid" id="t-format"></div>
+        <div id="t-format-more"></div>
+        <div class="muted" id="t-format-sum" style="margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <div class="card-hd">Teams</div>
+        <button type="button" class="add-scorer-btn" id="t-draw-groups" onclick="drawSetup()" hidden>🎲 Draw the groups at random</button>
         <div id="t-team-names"></div>
+      </div>
+      <div class="card" id="t-first-card" hidden>
+        <div class="card-hd">First matches</div>
+        <button type="button" class="add-scorer-btn" onclick="drawSetup()">🎲 Draw the matches at random</button>
+        <div id="t-first"></div>
       </div>
       <div class="card manage-only">
         <div class="card-hd">Who can enter scores</div>
@@ -588,9 +600,10 @@
 <script src="config.js?v=4"></script>
 <script src="js/club.js?v=4"></script>
 <script src="js/landing.js?v=3"></script>
+<script src="js/format.js?v=1"></script>
 <script src="js/randomizer.js?v=3"></script>
-<script src="js/import.js?v=1"></script>
+<script src="js/import.js?v=2"></script>
 <script src="js/merge.js?v=1"></script>
-<script src="js/app.js?v=23"></script>
+<script src="js/app.js?v=24"></script>
 </body>
 </html>

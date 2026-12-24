@@ -1,5 +1,6 @@
 let supa=null,isSignup=false;
-const IDS=['A','B','C','D','E','F','G'];
+const IDS=[...'ABCDEFGHIJKLMNOPQRST'];   // cup teams; schema-knockouts.sql has the same 20
+const ROSTER_TEAMS=IDS.slice(0,7);         // the club's own practice teams on the roster
 let tour=null,tMatches=[],tGoals=[],setupNum=4,setupNames={},tHistory=[];
 let _players=[],_payments=[],_editId=null;
 let _settings={};
@@ -203,7 +204,7 @@ function escAttr(s){return esc(s);}
 function jsArg(s){return esc(JSON.stringify(String(s==null?'':s)));}
 // An address inside style="…url('…')": nothing in it may end the url().
 function cssUrl(u){return esc(String(u==null?'':u).replace(/["'()\\\s]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0')));}
-function teamOpts(sel){return '<option value="">— team —</option>'+IDS.map(id=>`<option value="${id}" ${sel===id?'selected':''}>Team ${id}</option>`).join('');}
+function teamOpts(sel){return '<option value="">— team —</option>'+ROSTER_TEAMS.map(id=>`<option value="${id}" ${sel===id?'selected':''}>Team ${id}</option>`).join('');}
 function posOpts(sel){return '<option value="">— pos —</option>'+['GK','DEF','MID','FWD'].map(o=>`<option value="${o}" ${sel===o?'selected':''}>${o}</option>`).join('');}
 
 async function loadPayments(){
@@ -264,7 +265,7 @@ async function loadTournament(){
     throw e;
   }
 }
-function showNoCup(){tour={id:null,name:clubShort(),num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};}
+function showNoCup(){tour={id:null,name:clubShort(),num_teams:4,team_names:{}};tMatches=[];tGoals=[];setupNum=4;setupNames={};_fmt=readFormat(tour);loadSetupFormat();}
 async function readTournament(){
   const read=async q=>{const {data,error}=await q;if(error)throw error;return data||[];};
   const matchesOf=id=>read(supa.from('matches').select('*').eq('tournament_id',id).order('match_no'));
@@ -281,28 +282,19 @@ async function readTournament(){
     if(matches.length){cup=t;break;}
   }
   if(!matches.length&&canEdit()){
-    const {error}=await supa.rpc('generate_fixtures',{p_cup:cup.id,p_pairs:roundRobin(cup.num_teams),p_results:0});
+    const {error}=await supa.rpc('generate_fixtures',{p_cup:cup.id,p_pairs:fixturePairs(readFormat(cup)),p_results:0});
     if(error)throw error;
     matches=await matchesOf(cup.id);
   }
   const goals=await read(supa.from('goals').select('*'));
   tour=cup;tMatches=matches;tGoals=goals;
+  _fmt=readFormat(tour);
   setupNum=tour.num_teams;setupNames=Object.assign({},tour.team_names||{});
+  loadSetupFormat();
 }
 
 function teamName(id){return (tour&&tour.team_names&&tour.team_names[id])?tour.team_names[id]:('Team '+id);}
 
-// Every pair of teams once, in playing order: [['A','D'],['B','C'],…]
-function roundRobin(n){
-  const a=IDS.slice(0,n),pairs=[];
-  if(a.length%2===1)a.push(null);
-  const sz=a.length;
-  for(let r=0;r<sz-1;r++){
-    for(let i=0;i<sz/2;i++){const h=a[i],aw=a[sz-1-i];if(h!==null&&aw!==null)pairs.push([h,aw]);}
-    a.splice(1,0,a.pop());
-  }
-  return pairs;
-}
 // Anything typed into the match that new fixtures would erase.
 function hasResult(m){
   return [m.home_goals,m.away_goals,m.pens_home,m.pens_away].some(v=>v!=null)
@@ -311,18 +303,23 @@ function hasResult(m){
 
 async function generateTournament(){if(!requireEditor())return;
   if(!tour||!tour.id){alert('The cup hasn’t loaded, so nothing was changed. Reload the page and try again.');return;}
+  const bad=setupProblem();
+  if(bad){alert(bad+'\n\nMove a team there, or change the number of groups.');return;}
   const names={};
   for(let i=0;i<setupNum;i++){const id=IDS[i];if(setupNames[id]&&setupNames[id].trim())names[id]=setupNames[id].trim();}
   const results=tMatches.filter(hasResult).length;
   if(results&&!confirm('Erase the results of '+(results===1?'1 match':results+' matches')+'?\n\nNew fixtures start with no scores, goal scorers or penalties. This can’t be undone.\n\nTo keep the table and top scorers, tap Cancel and use “Finish & save to history” on the Table tab first.'))return;
   // Squads follow the captain's name, so a new line-up of teams never shows
   // the previous captain's players under someone else.
-  const {error}=await supa.rpc('generate_fixtures',{p_cup:tour.id,p_pairs:roundRobin(setupNum),p_results:results,
-    p_num_teams:setupNum,p_names:names,p_squads:carrySquads(names,setupNum)});
+  const format=setupFormat();
+  const {error}=await supa.rpc('generate_fixtures',{p_cup:tour.id,p_pairs:fixturePairs(readFormat({num_teams:setupNum,format})),p_results:results,
+    p_num_teams:setupNum,p_format:format,p_names:names,p_squads:carrySquads(names,setupNum)});
   if(error){alert('Could not generate fixtures.\n\n'+error.message);return;}
   try{await loadTournament();}catch(e){console.error(e);alert('The new fixtures are saved, but the page could not load them. Reload the page.');return;}
+  _matchFilter='all';
   renderTournament();
   subshow('t-scores',document.querySelector('.subnav-btn[onclick*="t-scores"]'));
+  window.scrollTo(0,0);
 }
 
 // For writes that end in .select('id'): the rows that were changed, or null
@@ -347,10 +344,11 @@ async function saveScore(matchId,side,val){if(!canScore()&&!requireEditor())retu
     :await supa.rpc('enter_score',{p_match:matchId,p_side:side,p_goals:v});
   if(error){alert('Could not save the score.\n\n'+(error.message||''));renderTournament();return;}
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
-  let changed=false;
-  try{changed=await ensureKnockouts();}
-  catch(e){console.error(e);alert('The score is saved, but the final could not be set up.\n\nReload the page to try again.');}
-  if(changed){renderTournament();}else{renderTable();updatePlayedBadge(matchId);}
+  if(await nextRound())renderTournament();else{renderTable();updatePlayedBadge(matchId);if(m&&isKnockout(m))refreshCard(m);}
+}
+async function nextRound(){
+  try{return await ensureKnockouts();}
+  catch(e){console.error(e);alert('The score is saved, but the next round could not be set up.\n\nReload the page to try again.');return false;}
 }
 // Scrolling the mouse wheel over a focused number box changes its value (and
 // saves it). Drop focus instead, so the page scrolls and the score stays put.
@@ -370,22 +368,29 @@ async function addGoal(matchId){if(!requireEditor())return;
 }
 
 // Once every league match is played, the database adds the knockout fixtures
-// (3rd-place play-off + Final) seeded from the table: see
+// seeded from the table, and each next one once its teams are known: see
 // migrations/schema-knockouts.sql. Returns true if the matches changed.
-let _koBusy=false;
+let _koBusy=false,_koAgain=false;
 async function ensureKnockouts(){
-  if(!tour||!tour.id||_koBusy||!canScore())return false;
+  if(!tour||!tour.id||!canScore())return false;
   const league=tMatches.filter(isLeague);
-  if(!league.length||!league.every(isPlayed))return false;
+  if((!league.length&&_fmt.type!=='knockout')||!league.every(isPlayed))return false;
+  // A score saved while this runs may decide the next round: check once more.
+  if(_koBusy){_koAgain=true;return false;}
   _koBusy=true;
+  let changed=false;
   try{
-    const r=await supa.rpc('seed_knockouts',{p_cup:tour.id});
-    if(r.error)throw r.error;
-    if(!r.data)return false;
-    const m=await supa.from('matches').select('*').eq('tournament_id',tour.id).order('match_no');
-    if(m.error)throw m.error;
-    tMatches=m.data;
-    return true;
+    do{
+      _koAgain=false;
+      const r=await supa.rpc('seed_knockouts',{p_cup:tour.id});
+      if(r.error)throw r.error;
+      if(!r.data)continue;
+      const m=await supa.from('matches').select('*').eq('tournament_id',tour.id).order('match_no');
+      if(m.error)throw m.error;
+      tMatches=m.data;
+      changed=true;
+    }while(_koAgain);
+    return changed;
   }finally{_koBusy=false;}
 }
 async function setGoalField(goalId,field,val){if(!requireEditor())return;
@@ -410,7 +415,7 @@ async function savePenScore(matchId,side,val){if(!requireEditor())return;
   const {error}=await updateMatch(matchId,{[col]:v});
   if(error){alert('Could not save the penalties.\n\n'+(error.message||''));renderTournament();return;}
   const m=tMatches.find(x=>x.id===matchId);if(m)m[col]=v;
-  renderTable();
+  if(await nextRound())renderTournament();else{renderTable();if(m)refreshCard(m);}
 }
 // Change a match's penalty scorers; what is on screen changes once it is saved.
 async function editPens(matchId,change){if(!requireEditor())return;
@@ -910,16 +915,6 @@ function knockoutWinner(m){
 
 function renderTournament(){renderSetup();renderMatches();renderSquads();renderTable();renderMatchday();renderResults();updateWelcomeStats();renderLiveStrip();}
 
-function renderSetup(){
-  const os=document.getElementById('t-open-scores');if(os)os.checked=!!(CLUB&&CLUB.open_scores);
-  const cg=document.getElementById('t-count-grid');
-  cg.innerHTML=[3,4,5,6,7].map(n=>`<button class="count-btn ${n===setupNum?'on':''}" onclick="setSetupCount(${n})">${n}</button>`).join('');
-  let html='';
-  for(let i=0;i<setupNum;i++){const id=IDS[i];const val=setupNames[id]!==undefined?setupNames[id]:('Team '+id);html+=`<div class="tname-row">${teamBadge(id)}<input type="text" style="margin:0" value="${esc(val)}" oninput="setupNames['${id}']=this.value"></div>`;}
-  document.getElementById('t-team-names').innerHTML=html;
-}
-function setSetupCount(n){setupNum=n;renderSetup();}
-
 // ---- Cup squads (the players under each captain / team) ----
 // Saved on the tournament as {"A":[{id,name}|{name}], ...}; see
 // migrations/schema-squads.sql.
@@ -1124,10 +1119,10 @@ async function saveSquad(){if(!requireEditor())return;
 }
 
 function isLeague(m){return !m.stage||m.stage==='league';}
-function isKnockout(m){return m.stage==='third'||m.stage==='final';}
+function isKnockout(m){return !isLeague(m);}
+function leagueLabel(m){return 'Match '+m.match_no+(cupGroups()>1?' · Group '+groupOf(m.home_team):'');}
 
-// One match card with editable score boxes + goal scorers — shared by the
-// league fixtures (Scores tab) and the knockout fixtures (Table tab).
+// One match card with editable score boxes + goal scorers.
 function matchCardHTML(m,title){
   const played=isPlayed(m);
   // Show a saved score even when the other side is still blank.
@@ -1177,6 +1172,17 @@ function penSectionHTML(m){
       </div>`;
 }
 
+// Draws one card again, for instance to show the shootout after a draw, and
+// keeps the cursor in the box it was in.
+function refreshCard(m){
+  const card=document.getElementById('mc-'+m.id);if(!card)return;
+  const at=[...card.querySelectorAll('input,select,button')].indexOf(document.activeElement);
+  card.outerHTML=matchCardHTML(m,koTitle(m));
+  renderMatchGoals(m.id);renderPenScorers(m.id);
+  const box=document.getElementById('mc-'+m.id).querySelectorAll('input,select,button')[at];
+  if(box)box.focus();
+}
+
 function renderPenScorers(matchId){
   const m=tMatches.find(x=>x.id===matchId);
   const cont=document.getElementById('pens-'+matchId);
@@ -1195,9 +1201,29 @@ function renderMatches(){
   const el=document.getElementById('t-match-list');
   const league=tMatches.filter(isLeague);
   if(!league.length&&_cupError){el.innerHTML='<div class="empty">Couldn’t load the cup. Check your connection and reload the page.</div>';return;}
-  if(!league.length){el.innerHTML='<div class="empty">No fixtures — generate in Setup</div>';return;}
-  el.innerHTML=league.map(m=>matchCardHTML(m,'Match '+m.match_no)).join('');
-  league.forEach(m=>renderMatchGoals(m.id));
+  if(!tMatches.length){el.innerHTML='<div class="empty">No fixtures — generate in Setup</div>';return;}
+  const pick=matchFilters(),ko=knockoutPlan().filter(x=>x.m&&pick.test(x.m)),list=league.filter(pick.test);
+  const hd=t=>ko.length&&list.length?`<div class="scorers-hd">${t}</div>`:'';
+  el.innerHTML=pick.html+hd('Knockout')+ko.map(x=>matchCardHTML(x.m,x.title)).join('')
+    +hd(cupGroups()>1?'Groups':'League')+list.map(m=>matchCardHTML(m,leagueLabel(m))).join('')
+    +(ko.length||list.length?'':'<div class="empty">No matches here</div>');
+  list.concat(ko.map(x=>x.m)).forEach(m=>{renderMatchGoals(m.id);renderPenScorers(m.id);});
+}
+// A big cup has too many matches to scroll through: choose a group, a team or
+// what is still to play. A choice that no longer exists shows everything.
+let _matchFilter='all';
+function setMatchFilter(v){_matchFilter=v;renderMatches();}
+function matchFilters(){
+  if(tour.num_teams<8)return {html:'',test:()=>true};
+  const groups=cupGroups();
+  const top=[['all','All matches',()=>true],['todo','Not played yet',m=>!isPlayed(m)]];
+  if(tMatches.some(isKnockout)&&tMatches.some(isLeague))top.push(['ko','Knockout matches',isKnockout]);
+  const byGroup=groups>1?range(groups).map(g=>['g'+g,'Group '+g,m=>isLeague(m)&&groupOf(m.home_team)===g]):[];
+  const byTeam=IDS.slice(0,tour.num_teams).map(id=>['t'+id,teamName(id),m=>m.home_team===id||m.away_team===id]);
+  const on=[...top,...byGroup,...byTeam].find(([k])=>k===_matchFilter)||top[0];
+  const opts=l=>l.map(([k,label])=>`<option value="${k}" ${k===on[0]?'selected':''}>${esc(label)}</option>`).join('');
+  return {test:on[2],html:`<select class="match-filter" aria-label="Which matches to show" onchange="setMatchFilter(this.value)">${opts(top)}
+    ${byGroup.length?`<optgroup label="Groups">${opts(byGroup)}</optgroup>`:''}<optgroup label="Teams">${opts(byTeam)}</optgroup></select>`};
 }
 
 function renderMatchGoals(matchId){
@@ -1226,13 +1252,19 @@ function updatePlayedBadge(matchId){
 function computeStandings(){
   const teamIds=IDS.slice(0,tour.num_teams);
   const T={};teamIds.forEach(t=>{T[t]={p:0,w:0,d:0,l:0,gf:0,ga:0,pts:0};});
-  tMatches.filter(m=>isLeague(m)&&isPlayed(m)).forEach(m=>{
+  // A straight knockout has no league, so there every match counts.
+  tMatches.filter(m=>(isLeague(m)||_fmt.type==='knockout')&&isPlayed(m)).forEach(m=>{
     const h=m.home_goals,a=m.away_goals,ht=T[m.home_team],at=T[m.away_team];
     if(!ht||!at)return;
     ht.p++;at.p++;ht.gf+=h;ht.ga+=a;at.gf+=a;at.ga+=h;
     if(h>a){ht.w++;ht.pts+=3;at.l++;}else if(h<a){at.w++;at.pts+=3;ht.l++;}else{ht.d++;ht.pts++;at.d++;at.pts++;}
   });
   return teamIds.map(t=>({id:t,...T[t],gd:T[t].gf-T[t].ga})).sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf);
+}
+
+// The same rows, one list per group.
+function groupRows(rows){
+  return range(cupGroups()).map(g=>rows.filter(r=>groupOf(r.id)===g));
 }
 
 function computeScorers(){
@@ -1250,44 +1282,21 @@ function computeScorers(){
 function renderTable(){
   const played=tMatches.filter(isPlayed);
   const wrap=document.getElementById('t-table-wrap');
-  if(!played.length){wrap.innerHTML='<div class="empty">No matches played yet</div>';renderScorers();return;}
+  if(!played.length&&_fmt.type==='league'){wrap.innerHTML='<div class="empty">No matches played yet</div>';renderScorers();return;}
   const rows=computeStandings();
+  const groups=cupGroups(),through=groups>1?placesThrough():1;   // rows shown in gold
   const dash='<span class="dash">–</span>';
-  const tbody=rows.map((r,i)=>`<tr class="${i===0&&r.p>0?'gold':''}">
-    <td title="${esc(teamName(r.id))}">${i===0&&r.p>0?'🥇 ':''}${teamBadge(r.id)} ${teamLink(r.id)}</td>
+  const table=list=>`<div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th></tr></thead><tbody>${list.map((r,i)=>`<tr class="${i<through&&r.p>0?'gold':''}">
+    <td title="${esc(teamName(r.id))}">${groups===1&&i===0&&r.p>0?'🥇 ':''}${teamBadge(r.id)} ${teamLink(r.id)}</td>
     <td>${r.p||dash}</td><td>${r.p?r.w:dash}</td><td>${r.p?r.d:dash}</td><td>${r.p?r.l:dash}</td>
     <td>${r.p?r.gf:dash}</td><td>${r.p?r.ga:dash}</td>
     <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.p?(r.gd>0?'+':'')+r.gd:dash}</td>
-    <td style="font-weight:700">${r.p?r.pts:dash}</td></tr>`).join('');
-  let html=`<div class="tbl-wrap"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th></tr></thead><tbody>${tbody}</tbody></table></div>`;
-  const league=tMatches.filter(isLeague);
-  const leagueComplete=league.length>0&&league.every(isPlayed);
-  if(rows.length>=2&&rows[0].p>0){
-    html+='<div class="card"><div class="card-hd">🏆 Knockout</div>';
-    if(leagueComplete){
-      const third=tMatches.find(m=>m.stage==='third');
-      const fin=tMatches.find(m=>m.stage==='final');
-      if(third)html+='<div class="scorers-hd" style="margin-bottom:8px">3rd place play-off</div>'+matchCardHTML(third,'3rd place play-off');
-      if(fin)html+='<div class="scorers-hd" style="margin-bottom:8px">Final</div>'+matchCardHTML(fin,'Final');
-      if(!fin)html+='<div class="muted">Setting up knockout fixtures…</div>';
-      if(fin&&isPlayed(fin)){
-        const w=knockoutWinner(fin);
-        const onPens=fin.home_goals===fin.away_goals;
-        html+=w?`<div class="card-hd" style="margin-top:11px">🏆 Champion: ${esc(teamName(w))}${onPens?' <span class="pen-tag">(on pens)</span>':''}</div>`
-              :'<div class="muted" style="margin-top:8px">Final ended level — enter the penalty shootout above to decide the champion.</div>';
-      }
-    }else{
-      if(rows.length>=4)html+=`<div class="list-row"><div class="player-info"><div class="player-name">3rd place play-off</div><div class="player-meta">${esc(teamName(rows[2].id))} vs ${esc(teamName(rows[3].id))}</div></div></div>`;
-      html+=`<div class="list-row"><div class="player-info"><div class="player-name">Final</div><div class="player-meta">${esc(teamName(rows[0].id))} vs ${esc(teamName(rows[1].id))}</div></div></div>`;
-      html+='<div class="muted">Seeded from the table above. Finish all league matches to unlock score and scorer entry here.</div>';
-    }
-    html+='</div>';
-  }
-  wrap.innerHTML=html;
-  tMatches.filter(isKnockout).forEach(m=>{
-    renderMatchGoals(m.id);
-    if(isPlayed(m)&&m.home_goals===m.away_goals)renderPenScorers(m.id);
-  });
+    <td style="font-weight:700">${r.p?r.pts:dash}</td></tr>`).join('')}</tbody></table></div>`;
+  let html=_fmt.type==='knockout'?'':groups===1?table(rows):groupRows(rows).map((list,g)=>`<div class="scorers-hd">Group ${g+1}</div>${table(list)}`).join('');
+  const top=rows[0],league=tMatches.filter(isLeague);
+  if(_fmt.type==='league'&&!_fmt.bracket.length&&league.length&&league.every(isPlayed))
+    html+=`<div class="card"><div class="card-hd" style="margin:0">🏆 Champion: ${esc(teamName(top.id))}</div></div>`;
+  wrap.innerHTML=html+knockoutHTML();
   renderScorers();
 }
 
@@ -1324,10 +1333,10 @@ function mdGoalsFor(m){
     .sort((a,b)=>new Date(a.created_at||0)-new Date(b.created_at||0));
 }
 function mdStageLabel(m){
-  return m.stage==='final'?'Final':m.stage==='third'?'3rd place play-off':('League · Match '+m.match_no);
+  return isKnockout(m)?koTitle(m):cupGroups()>1?leagueLabel(m):'League · Match '+m.match_no;
 }
 function mdMatchLabel(m){
-  const stage=m.stage==='final'?'Final':m.stage==='third'?'3rd place':('Match '+m.match_no);
+  const stage=isKnockout(m)?koTitle(m):leagueLabel(m);
   const [h,a]=mdScore(m);
   const sc=(isPlayed(m)||mdStatusOf(m)==='live')?` (${h}-${a})`:'';
   return `${stage}: ${teamName(m.home_team)} v ${teamName(m.away_team)}${sc}`;
@@ -1337,7 +1346,7 @@ function renderMatchday(){
   const sel=document.getElementById('md-match');
   const wrap=document.getElementById('md-preview');
   if(!sel||!wrap)return;
-  const list=tMatches.slice().sort((a,b)=>(a.match_no||99)-(b.match_no||99));
+  const list=tMatches.slice().sort((a,b)=>(a.match_no||999)-(b.match_no||999));
   if(!list.length){
     sel.innerHTML='<option value="">No fixtures yet</option>';
     wrap.innerHTML='<div class="empty">Generate fixtures in Setup first</div>';
@@ -2176,10 +2185,12 @@ function copyPollLink(pollId){
 async function finishTournament(){if(!requireEditor())return;
   const playedCount=tMatches.filter(isPlayed).length;
   if(!playedCount){alert('No matches have been played yet — nothing to save.');return;}
-  const rows=computeStandings();
+  const groups=cupGroups();
+  const rows=groupRows(computeStandings()).flat();
   const scorers=computeScorers();
   // Champion is decided by the knockout final when one exists; the league table
-  // only seeds the knockout. Fall back to the table topper for pure-league runs.
+  // only seeds the knockout. Fall back to the table topper for pure-league runs;
+  // other formats have no champion before the final.
   const fin=tMatches.find(m=>m.stage==='final');
   let champ,runner;
   if(fin){
@@ -2187,9 +2198,14 @@ async function finishTournament(){if(!requireEditor())return;
     champ=w?teamName(w):null;
     const loser=w?(w===fin.home_team?fin.away_team:fin.home_team):null;
     runner=loser?teamName(loser):null;
-  }else{
+  }else if(_fmt.type==='league'){
     champ=rows[0]&&rows[0].p>0?teamName(rows[0].id):null;
     runner=rows[1]&&rows[1].p>0?teamName(rows[1].id):null;
+  }
+  // A straight knockout has no table: the finalists lead the list.
+  if(_fmt.type==='knockout'){
+    const rank=r=>[runner,champ].indexOf(teamName(r.id));
+    rows.sort((a,b)=>rank(b)-rank(a));
   }
   // Snapshot the final-match scorecard (teams, score, goal scorers) so the
   // history record can show it even after the live fixtures are reset.
@@ -2223,7 +2239,7 @@ async function finishTournament(){if(!requireEditor())return;
     num_teams:tour.num_teams,
     champion:champ,
     runner_up:runner,
-    standings:rows.map(r=>({team:teamName(r.id),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts,squad:squadSnapshot(r.id)})),
+    standings:rows.map(r=>({team:teamName(r.id),...(groups>1&&{group:groupOf(r.id)}),p:r.p,w:r.w,d:r.d,l:r.l,gf:r.gf,ga:r.ga,gd:r.gd,pts:r.pts,squad:squadSnapshot(r.id)})),
     top_scorers:scorers.map(s=>({name:s.name,team:teamName(s.team),goals:s.goals})),
     final_match,
     team_names:tour.team_names||{}
@@ -2262,8 +2278,8 @@ function renderHistory(){
   if(!tHistory.length){el.innerHTML='<div class="empty">No saved tournaments yet.<br>Play some matches, then use “🏁 Finish &amp; save” on the Table tab.</div>';return;}
   el.innerHTML=tHistory.map(h=>{
     const d=new Date(h.completed_at).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
-    const standings=(h.standings||[]).map((r,i)=>`<tr class="${i===0?'gold':''}">
-      <td title="${esc(r.team)}"><button type="button" class="team-link hist-team" aria-expanded="false" onclick="toggleHistSquad(this)">${i===0?'🥇 ':''}${esc(r.team)}</button></td>
+    const standings=(h.standings||[]).map((r,i,all)=>`${r.group&&(i===0||all[i-1].group!==r.group)?`<tr class="hist-group"><td colspan="7">Group ${esc(r.group)}</td></tr>`:''}<tr class="${i===0&&!r.group?'gold':''}">
+      <td title="${esc(r.team)}"><button type="button" class="team-link hist-team" aria-expanded="false" onclick="toggleHistSquad(this)">${i===0&&!r.group?'🥇 ':''}${esc(r.team)}</button></td>
       <td>${esc(r.p)}</td><td>${esc(r.w)}</td><td>${esc(r.d)}</td><td>${esc(r.l)}</td>
       <td class="${r.gd>0?'gd-pos':r.gd<0?'gd-neg':''}">${r.gd>0?'+':''}${esc(r.gd)}</td>
       <td style="font-weight:700">${esc(r.pts)}</td></tr>

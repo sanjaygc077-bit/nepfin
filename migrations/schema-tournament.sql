@@ -14,18 +14,32 @@ create table if not exists tournaments (
   created_at  timestamptz default now()
 );
 
+-- How the cup is played (up to 20 teams). '{}' = everyone plays everyone, then a final.
+--   type     'league' | 'groups' | 'knockout'
+--   groups   {"A":1,"B":2,…}   the group each team plays in
+--   bracket  the first knockout round, two by two: "2.1" = 2nd of group 1 (a league
+--            is group 1), "C" = team C, null = nobody, so the other team skips the
+--            round. Its length is 2, 4, 8, 16 or 32; [] = the table decides.
+--   third    3rd-place play-off: true = the losing semi-finalists, ["3.1","4.1"] = these
+--            two, null = none
+--   through, order   what was chosen in Setup, to show it there again
+alter table tournaments add column if not exists format jsonb not null default '{}'::jsonb;
+
 -- Each league + knockout match.
 create table if not exists matches (
   id            uuid primary key default gen_random_uuid(),
   tournament_id uuid references tournaments(id) on delete cascade,
   match_no      int,                 -- ordering within the tournament
-  stage         text default 'league',  -- 'league' | 'third' | 'final'
+  stage         text default 'league',  -- 'league' (also group matches) | 'r32' | 'r16' | 'quarter' | 'semi' | 'third' | 'final'
   home_team     text,                -- team id letter, e.g. "A"
   away_team     text,
   home_goals    int,                 -- null until played
   away_goals    int,
   created_at    timestamptz default now()
 );
+
+-- Place of a knockout match in its round, counted from the top of the bracket.
+alter table matches add column if not exists slot int;
 
 -- Goal scorers, linked to a match. Names are free text (independent
 -- of the roster, per your choice).

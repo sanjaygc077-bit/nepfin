@@ -25,7 +25,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 | # | File | Creates |
 |---|------|---------|
 | 1 | `schema.sql` | `players`, `payments` |
-| 2 | `schema-tournament.sql` | `tournaments`, `matches`, `goals` (internal Cup) |
+| 2 | `schema-tournament.sql` | `tournaments`, `matches`, `goals` (internal Cup, up to 20 teams; `tournaments.format` = league, groups or knockout) |
 | 2b | `schema-penalties.sql` | `matches.pens_home / pens_away / pen_scorers` (shoot-outs) |
 | 3 | `schema-history.sql` | `tournament_history` |
 | 3b | `schema-squads.sql` | `tournaments.squads` (players in each cup team) |
@@ -45,7 +45,7 @@ Get `SUPABASE_DB_URL` from **Supabase → Project Settings → Database → Conn
 | `schema-secure-team.sql` | Invites that only work through the personal link the inviter sends, the team list, and handing over a club (owner only). Run right after `schema-multiclub.sql`. |
 | `schema-open-scores.sql` | Adds `clubs.open_scores` (off by default). When an owner or admin switches it on in Cup > Setup, anyone can enter scores for the current cup through `enter_score()`; everything else stays editor-only. |
 | `schema-keep-records.sql` | Deleting a player keeps their payments (`payments.player_name`). Matches with a result can only be erased by `generate_fixtures()`, which replaces a cup's fixtures in one step after the person agreed to it. |
-| `schema-knockouts.sql` | `seed_knockouts()` adds the final and 3rd-place play-off once every league match has a score, whoever entered the last one. |
+| `schema-knockouts.sql` | `seed_knockouts()` adds each knockout match as soon as its two teams are known, whoever entered the deciding score. |
 | `schema-no-truncate.sql` | Removes the default permission to empty whole tables from visitors and signed-in users. Run last. |
 
 The table files above only switch Row Level Security **on**; they no longer add
